@@ -121,6 +121,8 @@
         width: 100% !important;
         height: 100% !important;
         touch-action: none;
+        user-select: none;
+        -webkit-touch-callout: none;
       }
 
       [hidden] {
@@ -363,6 +365,7 @@
         font-size: clamp(7px, 1vw, 15px);
         border-radius: 8px;
       }
+      #stage canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     </style>
   </head>
   <body>
@@ -422,6 +425,6 @@
     </main>
     <!-- 先加载 p5.js 2，再加载这份作业的全部交互代码。 -->
     <script src="https://cdn.jsdelivr.net/npm/p5@2.0.5/lib/p5.min.js"></script>
-    <script src="sketch.js"></script>
+    <script src="sketch.js?v=20261026-touch"></script>
   </body>
 </html>

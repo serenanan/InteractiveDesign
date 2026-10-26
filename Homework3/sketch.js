@@ -15,6 +15,9 @@ let pieces = [],
   active = false,
   hold = null,
   nextId = 0;
+// Pointer coordinates use scene pixels for mouse, finger and Apple Pencil alike.
+let inputX = 0, inputY = 0, inputType = "mouse", activePointerId = null;
+const APP_VERSION = "2026-10-26-touch";
 let forkPosition = { x: 1270, y: 780 };
 let bgImage,
   plateImage,
@@ -101,12 +104,8 @@ async function setup() {
   pixelDensity(1);
   textFont("monospace");
   canvas.elt.addEventListener("contextmenu", (event) => event.preventDefault());
-  canvas.elt.addEventListener("pointercancel", () => {
-    hold = null;
-  });
-  window.addEventListener("blur", () => {
-    hold = null;
-  });
+  bindCanvasPointers(canvas.elt);
+  console.info("FRIES MEMO", APP_VERSION);
   setStatus("Loading kitchen assets…");
   try {
     [bgImage, plateImage, forkImage] = await Promise.all([
@@ -142,21 +141,86 @@ function draw() {
   pop();
 }
 
+// 4. 统一指针事件：鼠标、手指和 Apple Pencil 共用同一套交互。
+// 不再依赖触屏浏览器把触摸模拟成鼠标事件。
+function forkTipOffset() {
+  // Touch has no hover: let a finger or Pencil directly press the desired word.
+  return inputType === "mouse" ? FORK.gripToTip : 0;
+}
+function bindCanvasPointers(element) {
+  function update(event) {
+    const bounds = element.getBoundingClientRect();
+    inputX = (event.clientX - bounds.left) * SCENE_W / bounds.width;
+    inputY = (event.clientY - bounds.top) * SCENE_H / bounds.height;
+    inputType = event.pointerType || "mouse";
+  }
+  element.addEventListener("pointerdown", event => {
+    if (!ready || activePointerId !== null || event.isPrimary === false || event.button > 0) return;
+    event.preventDefault();
+    update(event);
+    activePointerId = event.pointerId;
+    element.setPointerCapture(event.pointerId);
+    handleScenePress(event);
+  }, {passive: false});
+  element.addEventListener("pointermove", event => {
+    if (activePointerId !== null && event.pointerId !== activePointerId) return;
+    if (activePointerId === null && event.pointerType !== "mouse") return;
+    update(event);
+    if (activePointerId !== null) {
+      event.preventDefault();
+      handleSceneDrag();
+    } else handleSceneMove();
+  }, {passive: false});
+  element.addEventListener("pointerup", event => {
+    if (event.pointerId !== activePointerId) return;
+    event.preventDefault();
+    update(event);
+    // Clear first, so the normal capture release does not cancel a completed drop.
+    activePointerId = null;
+    handleSceneRelease();
+    if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+  }, {passive: false});
+  element.addEventListener("pointercancel", event => {
+    if (event.pointerId === activePointerId) cancelCanvasGesture();
+  });
+  element.addEventListener("lostpointercapture", event => {
+    if (event.pointerId === activePointerId) cancelCanvasGesture();
+  });
+  element.addEventListener("wheel", event => {
+    update(event);
+    if (handleSceneWheel(event) === false) event.preventDefault();
+  }, {passive: false});
+  window.addEventListener("blur", cancelCanvasGesture);
+}
+function cancelCanvasGesture() {
+  activePointerId = null;
+  hold = null;
+  if (dragMemo && dragOffset) {
+    dragMemo.x = dragOffset.startX;
+    dragMemo.y = dragOffset.startY;
+  }
+  dragMemo = null;
+  shelfGesture = null;
+  if (pourState === "dragging") returnCarton();
+  if (mouthDragging) mouthFork = {x: 900, y: 620};
+  mouthDragging = false;
+}
+
 // 4. 鼠标事件：点击、移动、拖动、松开和滚轮
 
-function mousePressed(event) {
+function handleScenePress(event) {
   if (!ready || !inScene() || ui("new-box").open || ui("receipt-detail").open) return;
   // HTML overlays own navigation and inputs; only canvas presses enter this handler.
   if (event?.target?.tagName !== "CANVAS") return;
   if (scene === "pick") {
     if (
       pourState === "ready" &&
-      Math.abs(mouseX - pourCarton.x) < 150 &&
-      mouseY > pourCarton.y - 490 &&
-      mouseY < pourCarton.y + 25
+      Math.abs(inputX - pourCarton.x) < 150 &&
+      inputY > pourCarton.y - 490 &&
+      inputY < pourCarton.y + 25
     ) {
       pourState = "dragging";
-      pourDragOffset = { x: pourCarton.x - mouseX, y: pourCarton.y - mouseY };
+      pourDragOffset = { x: pourCarton.x - inputX, y: pourCarton.y - inputY };
       return false;
     }
     if (pourState === "poured") return pickMousePressed();
@@ -164,36 +228,36 @@ function mousePressed(event) {
   }
   if (scene === "kitchen") {
     for (const p of [...work].reverse()) {
-      if (Math.abs(mouseX - p.x) < p.length / 2 + 15 && Math.abs(mouseY - p.y) < 38) {
+      if (Math.abs(inputX - p.x) < p.length / 2 + 15 && Math.abs(inputY - p.y) < 38) {
         dragMemo = p;
-        dragOffset = { x: p.x - mouseX, y: p.y - mouseY, startX: p.x, startY: p.y };
+        dragOffset = { x: p.x - inputX, y: p.y - inputY, startX: p.x, startY: p.y };
         return false;
       }
     }
-    if (mouseX > 890 && mouseX < 1530 && mouseY > 225 && mouseY < 855) {
-      shelfGesture = { x: mouseX, scroll: shelfScroll, moved: false };
+    if (inputX > 890 && inputX < 1530 && inputY > 225 && inputY < 855) {
+      shelfGesture = { x: inputX, scroll: shelfScroll, moved: false };
       return false;
     }
   }
-  if (scene === "digest" && digestState === "ready" && loadedForkHit(mouseX, mouseY)) {
+  if (scene === "digest" && digestState === "ready" && loadedForkHit(inputX, inputY)) {
     mouthDragging = true;
-    mouthDragOffset = { x: mouthFork.x - mouseX, y: mouthFork.y - mouseY };
+    mouthDragOffset = { x: mouthFork.x - inputX, y: mouthFork.y - inputY };
     return false;
   }
   if (scene === "board") {
-    const index = boardHit(mouseX, mouseY);
+    const index = boardHit(inputX, inputY);
     if (index !== null) openReceipt(receipts[index]);
   }
 }
 
-function mouseMoved() {
+function handleSceneMove() {
   if (scene === "pick" && pourState === "poured") pickMouseMoved();
 }
 
-function mouseDragged() {
+function handleSceneDrag() {
   if (scene === "pick") {
     if (pourState === "dragging") {
-      pourCarton = { x: mouseX + pourDragOffset.x, y: mouseY + pourDragOffset.y };
+      pourCarton = { x: inputX + pourDragOffset.x, y: inputY + pourDragOffset.y };
       return false;
     }
     if (pourState === "poured") return pickMouseDragged();
@@ -202,11 +266,11 @@ function mouseDragged() {
   if (scene === "kitchen" && dragMemo) {
     dragMemo.x = Math.max(
       dragMemo.length / 2,
-      Math.min(1600 - dragMemo.length / 2, mouseX + dragOffset.x),
+      Math.min(1600 - dragMemo.length / 2, inputX + dragOffset.x),
     );
-    dragMemo.y = Math.max(420, Math.min(850, mouseY + dragOffset.y));
+    dragMemo.y = Math.max(420, Math.min(850, inputY + dragOffset.y));
   } else if (scene === "kitchen" && shelfGesture) {
-    const dx = mouseX - shelfGesture.x;
+    const dx = inputX - shelfGesture.x;
     if (Math.abs(dx) > 12) shelfGesture.moved = true;
     if (shelfGesture.moved)
       shelfScroll = Math.max(
@@ -215,14 +279,14 @@ function mouseDragged() {
       );
   }
   if (scene === "digest" && mouthDragging)
-    mouthFork = { x: mouseX + mouthDragOffset.x, y: mouseY + mouthDragOffset.y };
+    mouthFork = { x: inputX + mouthDragOffset.x, y: inputY + mouthDragOffset.y };
   return false;
 }
 
-function mouseReleased() {
+function handleSceneRelease() {
   if (scene === "pick") {
     if (pourState === "dragging") {
-      if (inScene() && inPlate(mouseX, mouseY)) startPour();
+      if (inScene() && inPlate(inputX, inputY)) startPour();
       else returnCarton();
       return false;
     }
@@ -243,7 +307,7 @@ function mouseReleased() {
     }
     for (let i = 0; i <= boxes.length; i++) {
       const s = boxSlot(i);
-      if (Math.abs(mouseX - s.x) < 93 && mouseY > s.y - 300 && mouseY < s.y + 20) {
+      if (Math.abs(inputX - s.x) < 93 && inputY > s.y - 300 && inputY < s.y + 20) {
         if (i === boxes.length) {
           ui("box-name").value = "";
           ui("new-box").showModal();
@@ -265,14 +329,14 @@ function mouseReleased() {
   if (scene === "kitchen" && dragMemo) {
     const p = dragMemo;
     let accepted = false;
-    if (mouseX < 165 && mouseY > 260) {
+    if (inputX < 165 && inputY > 260) {
       work = work.filter((m) => m !== p);
       accepted = true;
       setStatus("Memo discarded.");
     } else
       for (let i = 0; i < boxes.length; i++) {
         const s = boxSlot(i);
-        if (Math.abs(mouseX - s.x) < 100 && mouseY > s.y - 310 && mouseY < s.y + 25) {
+        if (Math.abs(inputX - s.x) < 100 && inputY > s.y - 310 && inputY < s.y + 25) {
           if (boxes[i].memos.length >= 8)
             setStatus("This box is full. Choose another box.");
           else {
@@ -299,8 +363,8 @@ function mouseReleased() {
   }
 }
 
-function mouseWheel(event) {
-  if (scene === "kitchen" && mouseX > 890 && mouseY > 225 && mouseY < 855) {
+function handleSceneWheel(event) {
+  if (scene === "kitchen" && inputX > 890 && inputY > 225 && inputY < 855) {
     setShelf(shelfPage + Math.sign(event.deltaX || event.deltaY));
     return false;
   }
@@ -785,7 +849,7 @@ function inPlate(x, y) {
 }
 
 function moveFork() {
-  if (active && inScene()) forkPosition = { x: mouseX, y: mouseY + FORK.gripToTip };
+  if (active && inScene()) forkPosition = { x: inputX, y: inputY + forkTipOffset() };
 }
 
 function pickMousePressed() {
@@ -793,9 +857,9 @@ function pickMousePressed() {
   if (!active) {
     // The idle fork occupies this rectangle, with tines pointing downward.
     if (
-      Math.abs(mouseX - forkPosition.x) < 30 &&
-      mouseY >= forkPosition.y - 678 &&
-      mouseY <= forkPosition.y
+      Math.abs(inputX - forkPosition.x) < (inputType === "mouse" ? 30 : 55) &&
+      inputY >= forkPosition.y - 678 &&
+      inputY <= forkPosition.y
     ) {
       active = true;
       moveFork();
@@ -1494,7 +1558,7 @@ function makePiece(words, x, y, angle, memo) {
 }
 
 function inScene() {
-  return mouseX >= 0 && mouseY >= 0 && mouseX <= width && mouseY <= height;
+  return inputX >= 0 && inputY >= 0 && inputX <= width && inputY <= height;
 }
 
 function ease(t) {
