@@ -1,36 +1,427 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- 모바일 필수: 폰에서 PC용 화면처럼 축소되는 것 방지 -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
-    <title>Homework3</title>
-    <script src="https://cdn.jsdelivr.net/npm/p5@2/lib/p5.min.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FRIES MEMO</title>
+    <!-- 页面样式统一放在这里，不需要单独的 style.css。 -->
     <style>
-      html, body {
-        height: 100%;
-        margin: 0;
-        overflow: hidden;
+      * {
+        box-sizing: border-box;
       }
-      /* 터치 필수: 브라우저가 스크롤/확대 대신 코드에 터치를 넘기도록 함.
-         iOS Safari는 canvas가 아니라 body에 걸어야 인정함 */
       body {
-        touch-action: none;
-        overscroll-behavior: none;
-        -webkit-user-select: none;
-        user-select: none;
-        -webkit-touch-callout: none;
+        margin: 0;
+        background: #eee0ca;
+        color: #5a2e28;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
       }
-      canvas {
+      main {
+        max-width: 1440px;
+        margin: auto;
+        padding: 18px;
+      }
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 24px;
+        padding: 12px 0;
+      }
+      header strong {
+        letter-spacing: 3px;
+      }
+      header span {
+        flex: 1;
+        font-size: 13px;
+      }
+      button {
+        background: #c9524a;
+        color: #fffdf8;
+        border: 2px solid #5a2e28;
+        border-radius: 12px;
+        padding: 12px 18px;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover {
+        background-color: #ad413b;
+      }
+      #stage {
+        aspect-ratio: 16/9;
+        border: 3px solid #5a2e28;
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 7px #d0b996;
+      }
+      svg {
+        width: 100%;
+        height: 100%;
+        display: block;
         touch-action: none;
+        user-select: none;
+      }
+      .heading {
+        font-size: 29px;
+        fill: #5a2e28;
+        font-weight: bold;
+        letter-spacing: 3px;
+      }
+      .hint {
+        font-size: 19px;
+        fill: #5a2e28;
+      }
+      .fry {
+        cursor: crosshair;
+      }
+      .word {
+        font-family: ui-monospace, monospace;
+        fill: #5a2e28;
+        pointer-events: none;
+      }
+      footer {
+        justify-content: space-between;
+        align-items: flex-start;
+      }
+      footer p {
+        margin: 8px 0;
+        font-size: 13px;
+        line-height: 1.6;
+        max-width: 950px;
+      }
+      #fork {
+        pointer-events: none;
+      }
+      #fork-image {
+        pointer-events: all;
+        cursor: grab;
+      }
+      @media (max-width: 650px) {
+        main {
+          padding: 8px;
+        }
+        header {
+          flex-wrap: wrap;
+          gap: 10px;
+        }
+        header span {
+          display: none;
+        }
+        footer {
+          font-size: 12px;
+          gap: 12px;
+        }
+        button {
+          font-size: 12px;
+          padding: 10px;
+        }
+      }
+
+      #stage canvas {
+        display: block;
+        width: 100% !important;
+        height: 100% !important;
+        touch-action: none;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+      #stage {
+        position: relative;
+      }
+      #stage canvas {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+      }
+      #order {
+        position: absolute;
+        left: 18.1%;
+        top: 17.2%;
+        width: 24.1%;
+        height: 26%;
+        z-index: 2;
+        padding: 1% 1.2%;
+        display: flex;
+        flex-direction: column;
+        gap: 5%;
+        font-size: clamp(7px, 1.15vw, 16px);
+      }
+      #order label {
+        font-weight: bold;
+        letter-spacing: 1px;
+      }
+      #order textarea {
+        width: 100%;
+        min-height: 0;
+        flex: 1;
+        resize: none;
+        border: 0;
+        background: transparent;
+        color: #5a2e28;
+        font: inherit;
+        outline-offset: 2px;
+      }
+      #order > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 0.7em;
+      }
+      #order button {
+        font-size: 1em;
+        padding: 6px;
+        border-radius: 4px;
+      }
+      .sign {
+        position: absolute;
+        top: 0;
+        width: 12%;
+        height: 12%;
+        border: 0;
+        background: transparent center/contain no-repeat;
+        z-index: 4;
+      }
+      .sign:hover {
+        background-color: transparent;
+        filter: brightness(1.1);
+      }
+      .back {
+        left: 1%;
+        background-image: url("assets/nav/sign_back.svg");
+      }
+      .next {
+        right: 1%;
+        background-image: url("assets/nav/sign_next.svg");
+      }
+      #archive {
+        position: absolute;
+        left: 1%;
+        top: 0;
+        width: 14%;
+        height: 12%;
+        background: transparent url("assets/nav/mini_board.svg") center/contain
+          no-repeat;
+        border: 0;
+        z-index: 3;
+      }
+      #receipt-actions {
+        position: absolute;
+        left: 74%;
+        top: 88%;
+        width: 24%;
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        z-index: 3;
+      }
+      #receipt-actions button {
+        font-size: clamp(8px, 1.1vw, 16px);
+        padding: 8px 12px;
+      }
+      #board-pages {
+        position: absolute;
+        bottom: 1%;
+        left: 35%;
+        width: 30%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 15px;
+        z-index: 3;
+      }
+      #board-pages button {
+        padding: 5px 12px;
+      }
+      dialog {
+        border: 3px solid #5a2e28;
+        border-radius: 12px;
+        background: #fffdf8;
+        color: #5a2e28;
+        max-width: min(90vw, 580px);
+        max-height: 85vh;
+        padding: 24px;
+      }
+      dialog::backdrop {
+        background: #38251e80;
+      }
+      dialog input {
+        display: block;
+        margin: 12px 0 20px;
+        padding: 12px;
+        font: inherit;
+        width: 100%;
+        border: 2px solid #5a2e28;
+      }
+      dialog form > div {
+        display: flex;
+        justify-content: flex-end;
+        gap: 12px;
+      }
+      #receipt-detail-content {
+        padding: 20px;
+        line-height: 1.7;
+        overflow-wrap: anywhere;
+      }
+      #receipt-detail-content h3 {
+        color: #c9524a;
+      }
+      #receipt-detail-content p {
+        white-space: pre-wrap;
+      }
+      #receipt-detail-content small {
+        display: block;
+      }
+      #reset[hidden] {
+        display: none;
+      }
+
+      #receipt-actions {
+        left: 74%;
+        width: 24%;
+        gap: 3%;
+      }
+      #receipt-actions button {
+        flex: 1;
+        min-width: 0;
+        padding: 5% 1%;
+        font-size: clamp(6px, 1vw, 15px);
+      }
+      #order button {
+        padding: 4% 2%;
+      }
+      #order > div {
+        gap: 2%;
+      }
+      #order > div > span {
+        flex: 1;
+      }
+      #order > div > button {
+        flex: 1;
+      }
+
+      #board-pages {
+        left: 32%;
+        width: 36%;
+        bottom: 2%;
+        gap: 8%;
+        font-size: clamp(7px, 1.2vw, 18px);
+        white-space: nowrap;
+      }
+      #board-pages button {
+        padding: 3% 7%;
+        font-size: inherit;
+        border-radius: 8px;
+      }
+      #board-pages span {
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      #shelf-pages {
+        position: absolute;
+        left: 58%;
+        top: 95.5%;
+        width: 38%;
+        height: 4%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7%;
+        font-size: clamp(6px, 1vw, 14px);
+        z-index: 3;
+      }
+      #shelf-pages button {
+        border: 0;
+        background: transparent;
+        color: #5a2e28;
+        padding: 0 5%;
+        font: inherit;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      #archive:hover {
+        background-color: transparent;
+      }
+      .sign:active {
+        background-color: transparent;
+      }
+      .sign:focus-visible {
+        outline: 3px solid #e5a646;
+        outline-offset: -3px;
+      }
+
+      #reset {
+        position: absolute;
+        right: 15%;
+        top: 2%;
+        z-index: 4;
+        padding: 0.65% 1%;
+        font-size: clamp(7px, 1vw, 15px);
+        border-radius: 8px;
       }
     </style>
   </head>
   <body>
-    <script>
-      // 터치 필수: Safari는 CSS만으로는 드래그 스크롤을 완전히 못 막아서 스크립트로 한 번 더 차단
-      document.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
-    </script>
+    <main>
+      <div id="stage" aria-label="Fries Memo interactive restaurant">
+        <button id="reset" hidden>Pour again</button>
+        <form id="order" hidden>
+          <label for="memo-input">ORDER · No. <span id="order-number">0001</span></label
+          ><textarea
+            id="memo-input"
+            maxlength="40"
+            placeholder="A thought worth keeping…"
+            aria-label="Memo text"
+            spellcheck="false"
+          ></textarea>
+          <div>
+            <span id="char-count">0 / 40</span><button type="submit">ENTER ↵ FRY</button>
+          </div>
+        </form>
+        <button id="back" class="sign back" aria-label="Go back" hidden></button>
+        <button id="next" class="sign next" aria-label="Next scene" hidden></button>
+        <button id="archive" aria-label="Open inspiration board" hidden></button>
+        <div id="shelf-pages" hidden>
+          <button id="shelf-prev" aria-label="Previous shelf">←</button
+          ><span id="shelf-label"></span
+          ><button id="shelf-next" aria-label="Next shelf">→</button>
+        </div>
+        <div id="receipt-actions" hidden>
+          <button id="save">Save</button><button id="rearrange">Rearrange</button>
+        </div>
+        <div id="board-pages" hidden>
+          <button id="previous-page">←</button><span id="page-label"></span
+          ><button id="next-page">→</button>
+        </div>
+      </div>
+      <dialog id="new-box">
+        <form method="dialog">
+          <h2>A new fries box</h2>
+          <label for="box-name">Box name</label
+          ><input id="box-name" maxlength="18" required autocomplete="off" />
+          <div>
+            <button value="cancel" formnovalidate>Cancel</button
+            ><button value="create">Create</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="receipt-detail">
+        <button id="close-detail">Close</button>
+        <article id="receipt-detail-content"></article>
+      </dialog>
+      <footer>
+        <div>
+          <b id="status" role="status">Click the fork, then hold a letter on a fry.</b>
+          <p id="selection">Your fork is empty.</p>
+        </div>
+      </footer>
+    </main>
+    <!-- 先加载 p5.js 2，再加载这份作业的全部交互代码。 -->
+    <script src="https://cdn.jsdelivr.net/npm/p5@2.0.5/lib/p5.min.js"></script>
     <script src="sketch.js"></script>
   </body>
 </html>
