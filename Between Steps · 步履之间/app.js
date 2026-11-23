@@ -1,0 +1,627 @@
+/* 读代码顺序：数据 → 页面内容 → 按钮动作 → 录音 → 每帧动画。
+   页面用 HTML/CSS，动态图形用 terrain.js 的 Canvas。 */
+const $ = id => document.getElementById(id);
+const A = ASSETS;
+const asset = (screen,key) => A[screen][key];
+const friends = [
+  {id:'cheng',name:'아청',count:2,color:'purple',avatar:'🌙'},
+  {id:'lin',name:'샤오린',count:3,color:'',avatar:'🌿'},
+  {id:'yun',name:'윤서',count:5,color:'pink',avatar:'🐚'}
+];
+const demoMemory = (name,position) => ({name,position,duration:2,url:null});
+// 每位朋友各有自己的散步列表，新散步不会混进别人의 섬들。
+const journals = Object.fromEntries(friends.map(f=>[f.id,[
+  {id:f.id+'-1',name:'바람이 지나간 오후',place:'서울 · 서울숲',date:'2026.11.12',duration:1200,distance:1.06,progress:1,memories:[demoMemory('나뭇잎 사이로 부는 바람',.4)],demo:true},
+  {id:f.id+'-2',name:'그날 다 하지 못한 말',place:'서울 · 성수동',date:'2026.11.23',duration:1920,distance:1.48,progress:1,memories:[demoMemory('길가의 바람',.26),demoMemory('문득 터진 너의 웃음',.55),demoMemory('해 질 때까지 함께',.84)],demo:true},
+  {id:f.id+'-3',name:'해 질 때까지',place:'서울 · 한강',date:'2026.11.18',duration:900,distance:.92,progress:1,memories:[demoMemory('저녁 바람의 메아리',.7)],demo:true}
+].slice(0,f.count)]));
+// 每座岛固定保存自己的轮廓和装饰种子，缩略图、详情和回放共用。
+const seedFrom = id => [...id].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,7);
+for(const list of Object.values(journals))for(const walk of list){walk.seed=seedFrom(walk.id);walk.geometry=Terrain.outline(walk.progress,walk.seed);}
+const decorNames=['imgWhiteScallop','imgConchShell','imgLavenderStarfish','imgLavenderRocks','imgSeaGlass','imgGrassTufts','imgRearPalm','imgFrontPalm'];
+const decorSprites=decorNames.map(name=>{const image=new Image();image.src=name==='imgGrassTufts'?'assets/grass-tufts.png':'assets/'+name+'.svg';image.onload=()=>{if(state.page==='overview')drawThumbnails();};return image;});
+Terrain.setDecorations(decorSprites);
+function drawThumbnails(){
+  document.querySelectorAll('[data-island-index]').forEach(canvas=>{
+    const walk=currentList()[Number(canvas.dataset.islandIndex)];
+    Terrain.draw(canvas,walk.progress,0,{thumbnail:true,seed:walk.seed,geometry:walk.geometry,memories:walk.memories,routeData:walk.gpsMode==='real'?Geo.route(walk.track):null});
+  });
+}
+const seaCameras={};
+const SEA_MIN=.65,SEA_MAX=3;
+let state={page:'home',friend:1,selected:1,view:'island',ready:false,paused:false,walk:null,replay:{progress:0,speed:2,playing:false},playingMemory:-1,selectedMemory:-1};
+let stepMode='demo';
+const motionLabels={idle:'아직 꺼져 있어요',waiting:'센서 응답을 기다리는 중…',ready:'걸음 감지 준비 완료',insecure:'HTTPS로 열어 주세요',unsupported:'지원하지 않는 브라우저예요',denied:'동작 접근 권한이 필요해요', 'no-data':'센서 응답이 없어요. 휴대폰 설정을 확인해 주세요',interrupted:'백그라운드로 전환되어 일시 정지했어요'};
+function motionStatus(){return motionLabels[MotionSensor.snapshot().status]||'아직 꺼져 있어요';}
+function sensorSheet(){openSheet(`<h2>발걸음으로 만드는 물결</h2><p>두 사람의 발걸음이 섬 위에서 물결이 돼요.</p><p id="motion-status" role="status">${motionStatus()}</p><p>휴대폰에서 HTTPS로 열고 화면을 켜 두세요. 자연스럽게 몇 걸음 걸어 확인해 주세요. 휴대폰을 흔들면 걸음이 잘못 감지될 수 있어요.</p>${primary('걸음 감지 허용','enable-motion')}<button class="secondary" data-action="demo-motion">체험 모드 사용</button>`);}
+function pauseWalking(reason='동행자가 산책을 잠시 멈췄어요'){state.paused=true;MotionSensor.pause();GPS.stop();if(paired()&&!pairApplying&&RoomClient.snapshot().room?.status==='walking')RoomClient.send('pause',{reason}).catch(()=>{});}
+function resumeWalking(){if(state.walk?.paired){showPairPause();return;}state.paused=false;if(state.walk?.motionMode==='real')MotionSensor.resume();if(state.walk?.gpsMode==='real'){state.walk.segmentStart=true;GPS.start();}}
+// 存下步频快照，回放使用散步时的节奏，而不是再生成随机脚步。
+function waveSteps(walk){
+  if(walk.motionMode!=='real')return null;
+  if(walk.paired&&state.page==='walk'){const r=RoomClient.snapshot().room;return {phaseA:r.people[0]?.phase||0,phaseB:r.people[1]?.phase||0,cadenceA:!state.paused&&r.people[0]?.online?r.people[0].cadence/60:0,cadenceB:!state.paused&&r.people[1]?.online?r.people[1].cadence/60:0};}
+  if(state.page==='walk')return {phaseA:walk.phaseA,phaseB:walk.duration*1.47+.45,cadenceA:state.paused?0:MotionSensor.snapshot().cadence/60,cadenceB:state.paused?0:1.47};
+  const time=state.page==='replay'?state.replay.progress*walk.duration:walk.duration;
+  const frames=walk.stepFrames||[];let lo=0,hi=frames.length-1;
+  while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(frames[mid].time<=time)lo=mid;else hi=mid-1;}
+  return frames[lo]||{phaseA:0,phaseB:.45,cadenceA:0,cadenceB:1.47};
+}
+MotionSensor.onChange(data=>{
+  if($('motion-status'))$('motion-status').textContent=motionStatus();
+  if($('motion-mode'))$('motion-mode').textContent=stepMode==='real'?motionStatus():'체험 모드 · 변경하기';
+  updateSensors();
+  if(data.status==='interrupted'&&state.page==='walk'&&!state.paused){
+    pauseWalking('백그라운드로 전환되어 걸음 감지가 중단됐어요');
+    openSheet(`<h2>걸음 감지가 잠시 멈췄어요</h2><p>다른 앱으로 전환하면 센서 전송이 멈출 수 있어요. 이때의 걸음은 추가하지 않아요. 돌아온 뒤 계속하기를 눌러 주세요.</p>${primary('산책 계속하기','resume')}<button class="secondary" data-action="finish">산책 마치기</button>`,{locked:true});
+  }
+});
+let soundAnalyser=null;
+let pendingSoundName=null;
+let recorder=null,stream=null,chunks=[],recordStart=0,recordPoint=0,recordTimer=null,openingMic=false,audioContext=null,audioElement=null,resumeReplay=false,toastTimer,lastFrame=0,lastTerrainTick=-1;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const selectedIslandByFriend={};
+const currentFriend=()=>friends[state.friend]||friends[0];
+function chooseFriend(index){
+  if(!Number.isInteger(index)||!friends[index])return;
+  selectedIslandByFriend[currentFriend().id]=state.selected;
+  state.friend=index;
+  const list=journals[currentFriend().id]||[];
+  state.selected=Math.max(0,Math.min(selectedIslandByFriend[currentFriend().id]??0,list.length-1));
+}
+const currentList=()=>journals[currentFriend().id]||[];
+const currentWalk=()=>currentList()[state.selected];
+const clock=seconds=>`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(Math.floor(seconds%60)).padStart(2,'0')}`;
+const img=(src,cls='',alt='')=>`<img src="${src}" class="${cls}" alt="${alt}" draggable="false">`;
+const avatar=(who='friend',cls='',friend=currentFriend())=>{const p=who==='me'?Profile.get():friend;return p?.avatar?`<span class="avatar avatar-symbol ${cls}" role="img" aria-label="${esc(p.name)}의 프로필 이미지">${esc(p.avatar)}</span>`:img(asset('234-1512',who==='me'?'imgProperty1':'imgProperty2'),'avatar '+cls,who==='me'?'내 프로필 이미지':'동행자의 프로필 이미지');};
+const primary=(label,action,cls='')=>`<button class="primary ${cls}" data-action="${action}">${label}</button>`;
+function shell(content,sea=false,page=state.page){
+  return `<section class="page page-${page}">${sea?`<div class="ocean">${img(asset('234-1512','imgBs1'))}</div><div class="sea-fade"></div>`:''}${content}</section>`;
+}
+function nav(title,sub,back='back',extra=''){
+  return `<header class="nav"><button class="icon-button" data-action="${back}" aria-label="뒤로">${img(asset('234-1512','imgBs'))}</button><div class="nav-title"><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${extra}</header>`;
+}
+function tabs(){return `<div class="tabs"><button data-action="island-view" class="${state.view==='island'?'active':''}" aria-pressed="${state.view==='island'}">섬</button><button data-action="map-view" class="${state.view==='map'?'active':''}" aria-pressed="${state.view==='map'}">경로</button></div>`;}
+function island(){return `<span class="island" aria-hidden="true">${['imgIslandShadow','imgShoreFoam','imgLowerTerrace','imgMiddleTerrace','imgUpperTerrace','imgSandSurface'].map(key=>img(asset('234-1540',key))).join('')}</span>`;}
+function toast(text){$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),3400);}
+// 声音烟花的视觉方案尚未确定，先停用旧粒子动画。
+function burst(){}
+function openMemory(index){
+  if(!currentWalk().memories[index])return;
+  state.selectedMemory=index;render();
+}
+function go(page){
+  clearTimeout(toastTimer);$('toast').classList.remove('show');
+  if(['detail','replay'].includes(page)&&!currentWalk()){toast('이 친구와 저장한 섬이 아직 없어요.');page='overview';}
+  stopAudio();SoundFireworks.clear();state.selectedMemory=-1;resumeReplay=false;state.replay.playing=false;state.page=page;state.view='island';lastTerrainTick=-1;
+  render();
+}
+function render(){
+  StreetMap.unmount();
+  const oldPrepare=document.querySelector('.page-prepare'),oldContent=document.querySelector('.prepare-content');
+  const prepareScroll=oldPrepare?.scrollTop||0,contentScroll=oldContent?.scrollTop||0;
+  if(['detail','replay'].includes(state.page)&&!currentWalk())state.page='overview';
+  const f=currentFriend();let html='';
+  if(state.page==='home'){
+    html=`<div class="brandbar"><b class="brand">between steps</b><button class="add-friend-button" data-action="add-friend">친구 추가</button><button class="icon-button profile-button" data-action="edit-profile" aria-label="프로필 수정">${avatar('me')}</button></div><div class="hero"><h1>${esc(Profile.get()?.name||'나')},<br>오늘 누구와 걸을까요?</h1><p>함께 걸었던 사람과 둘만의 작은 세계로 돌아가요.</p></div><div class="carousel" id="carousel" tabindex="0" aria-label="좌우로 넘겨 친구 선택">${friends.map((f,i)=>`<button class="friend-card ${f.color}" data-action="select-friend" data-index="${i}" aria-label="선택 ${f.name}"><span class="card-eyebrow">OUR LITTLE WORLD</span>${avatar('friend','',f)}${img(asset('234-2521','img1'),'card-art')}<span class="friend-info"><strong>${f.name}</strong><small>함께 만든 섬 ${journals[f.id].length}개</small></span></button>`).join('')}</div><div class="dots">${friends.map((f,i)=>`<button data-action="scroll-friend" data-index="${i}" aria-label="선택 ${f.name}" class="${i===state.friend?'selected':''}"></button>`).join('')}</div>${primary('우리의 섬 보기','overview','home-cta')}<p class="home-foot">함께 걸은 모든 길을 기억해요</p>`;
+  }
+  if(state.page==='overview'){
+    const list=currentList(),selected=list[state.selected];
+    html=nav(`${f.name}와 나의 섬`,`섬 개수: ${list.length}`,'home',`<div class="avatars"><button class="profile-inline" data-action="edit-profile" aria-label="프로필 수정">${avatar('me')}</button>${avatar()}</div>`);
+    const locations=list.map((w,i)=>i<3?[
+      {x:198,y:197,w:181,h:167},{x:18,y:327,w:246,h:228},{x:227,y:418,w:151,h:140}
+    ][i]:{x:460+((i-3)%3)*240+Math.sin(i*7)*22,y:180+Math.floor((i-3)/3)*230+Math.cos(i*3)*25,w:190+(i%3)*14,h:185});
+    const seaHeight=Math.max(1400,...locations.map(p=>p.y+p.h+180));
+    html+=`<div id="sea-viewport" class="sea-viewport" tabindex="0" aria-label="섬이 있는 바다. 드래그, 두 손가락 확대·축소 또는 방향키로 이동할 수 있어요"><div id="sea-world" class="sea-world" style="width:1260px;height:${seaHeight}px;background-image:url('${asset('234-1512','imgBs1')}')">`;
+    html+=list.map((w,i)=>{const p=locations[i];return `<button class="island-choice ${i===state.selected?'selected':''}" data-action="select-island" data-index="${i}" aria-label="섬 선택: ${esc(w.name)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px"><canvas class="island-thumbnail" data-island-index="${i}" aria-hidden="true"></canvas><small>${esc(w.name)}</small></button>`;}).join('');
+    html+=`</div></div><div class="sea-controls" aria-label="바다 확대·축소"><button data-action="zoom-in" aria-label="바다 확대">＋</button><span id="sea-scale" aria-live="polite">1×</span><button data-action="zoom-out" aria-label="바다 축소">−</button><button data-action="zoom-reset" aria-label="바다 위치 초기화">초기화</button></div><p class="sea-help">드래그로 둘러보기 · 두 손가락으로 확대·축소</p>`;
+    if(!list.length)html+='<div class="empty-sea"><strong>아직 함께 만든 섬이 없어요</strong><p>이 친구와 함께 걸으며<br>첫 번째 섬을 만들어 보세요.</p></div>';
+    if(selected)html+=`<article class="selection-card"><span class="eyebrow">A WALK TO REMEMBER</span><h2>${esc(selected.name)}</h2><p>${selected.place} / ${selected.date}</p><p>${Math.ceil(selected.duration/60)}분 · ${selected.distance.toFixed(2)} km · ${selected.memories.length} 개의 소리</p><button class="view-memory" data-action="detail">추억 보기</button></article>`;
+    html+=primary('함께 산책하기','prepare','bottom-cta');
+  }
+  if(state.page==='prepare')html=prepareMarkup();
+  if(state.page==='walk'){
+    html=nav('함께 걷는 중',state.walk.paired?`${f.name}와 함께 · 함께 걷는 중`:state.walk.motionMode==='real'?'발걸음을 따라':`${f.name}와 함께 · 체험 모드`,'pause')+`<div class="stats"><div><strong id="walk-time">${clock(state.walk.duration)}</strong><small>산책 시간</small></div><div><strong id="walk-distance">${state.walk.distance.toFixed(2)}</strong><small>${state.walk.gpsMode==='real'?'km · GPS 추정':'km · 체험'}</small></div><div><strong id="walk-steps">${state.walk.motionMode==='real'?state.walk.steps:Math.floor(state.walk.progress*3600)}</strong><small>${state.walk.paired?'함께 걸은 수 · 추정':state.walk.motionMode==='real'?'내 걸음 수 · 추정':'함께 걸은 수 · 체험'}</small></div></div><div class="walk-tabs">${tabs()}</div><div class="world walk-world"><canvas id="terrain" aria-label="산책하며 자라는 섬"></canvas></div><p class="world-hint" id="step-hint">${state.walk.motionMode==='real'?'발걸음을 기다려요':'발걸음이 만나 섬이 자라고 있어요'} · ${state.walk.memories.length} 개의 소리</p><button class="primary record-cta" data-action="record">${img(asset('238-1762','img2'))}지금의 소리 담기</button><div id="pair-extra" class="pair-extra"></div><div class="walk-actions"><button data-action="pause">일시 정지</button><button data-action="finish">산책 마치기</button></div>`;
+  }
+  if(state.page==='detail'||state.page==='replay'){
+    const w=currentWalk(),replaying=state.page==='replay';
+    html=nav(w.name,`${f.name}와 함께 · ${w.place} / ${w.date}`,replaying?'detail':'overview',tabs());
+    html+=`<div class="world"><canvas id="terrain" class="map-canvas" aria-label="산책 경로와 섬의 추억 재생"></canvas></div>`;
+    html+=`<p class="world-hint">${replaying?'경로는 배속으로, 소리는 원래 속도로 재생해요':(w.memories.length?(state.view==='map'?'지도 위 소리 표시를 눌러 추억을 들어보세요.':'섬의 오브제를 눌러 그때의 소리를 들어보세요.'):'아직 이 섬에 담긴 소리가 없어요.')}</p>`;
+    if(!replaying){
+      if(w.memories.length)html+=`<button class="sound-library-button" data-action="sound-list">소리 목록 · ${w.memories.length}개</button>`;
+      const m=w.memories[state.selectedMemory]||null;
+      if(m)html+=`<div class="player"><button class="round-play" data-action="${m?'play-memory':'sound-list'}" data-index="${state.selectedMemory}" aria-label="소리 재생">${state.playingMemory>=0?'Ⅱ':'▶'}</button><div class="player-title">${m?esc(m.name):'아직 담긴 소리가 없어요'}</div><div class="player-meta">${m?`${m.url?'소리의 추억':'소리 조각'} · ${clock(m.duration)}`:'다음 산책에서는 곁의 소리를 담아 보세요'}</div><div class="track"><i id="sound-progress"></i></div><button class="sound-list-link" data-action="close-sound" aria-label="플레이어 접기" style="position:absolute;right:10px;top:10px;min-height:44px;font-size:12px;color:#7d857f">접기</button><button class="sound-name-button" data-action="rename-sound" data-index="${state.selectedMemory}">이름 짓기</button></div>`;
+      html+=primary('이 산책 다시 걷기','replay','bottom-cta');
+    }else{html+=`<div class="player replay-panel"><div class="replay-heading"><strong id="replay-title">${esc(w.memories[state.replay.memoryIndex]?.name||'이 길 다시 걷기')}</strong><span id="replay-status">${state.replay.playing?'재생 중':'일시 정지됨'}</span></div><input id="timeline" type="range" min="0" max="1000" value="${state.replay.progress*1000}" aria-label="재생 진행 상황"><div class="timeline-labels"><span id="replay-time">${clock(state.replay.progress*w.duration)}</span><span>${clock(w.duration)}</span></div><div class="replay-controls"><button class="round-play" data-action="toggle-replay" aria-label="재생 일시 정지 또는 계속하기" id="toggle-replay">${state.replay.playing?'Ⅱ':'▶'}</button><div class="speeds">${[1,2,4].map(n=>`<button data-action="speed" data-speed="${n}" class="${state.replay.speed===n?'active':''}" aria-pressed="${state.replay.speed===n}">${n}×</button>`).join('')}</div></div></div>`;}
+  }
+  $('screen').innerHTML=shell(html,['walk','detail','replay'].includes(state.page));
+  if(state.page==='prepare'){const page=document.querySelector('.page-prepare'),content=document.querySelector('.prepare-content');if(page)page.scrollTop=prepareScroll;if(content)content.scrollTop=contentScroll;}
+  if(state.page==='home')setupCarousel();
+  if(state.page==='overview'){drawThumbnails();setupSeaViewport();}
+  // 点选/播放会更新界面，新画布在同一帧补画，避免短暂露出空白海面。
+  const canvas=$('terrain');
+  if(canvas){
+    const walk=state.page==='walk'?state.walk:currentWalk();
+    const progress=visibleProgress(walk);
+    const time=state.page==='walk'?walk.duration:state.page==='replay'?state.replay.progress*walk.duration:performance.now()/1000;
+    if(state.view==='map'){StreetMap.mount(canvas,walk,mapOptions(walk));return;}
+    Terrain.draw(canvas,progress,time,{selectedMemory:state.playingMemory>=0?state.playingMemory:state.selectedMemory,
+      map:state.view==='map',walking:state.page==='walk'&&!state.paused,memories:visibleMemories(walk),seed:walk.seed,
+      routeData:routeFor(walk),steps:waveSteps(walk),geometry:state.page!=='walk'&&state.page!=='replay'?walk.geometry:null});
+  }
+}
+// 每位朋友分别记住海面的视角；最小0.65倍，最大3倍。
+
+function seaCamera(){return seaCameras[currentFriend().id]??=( {x:0,y:0,scale:1} );}
+function applySeaCamera(){
+  const view=$('sea-viewport'),world=$('sea-world');if(!view||!world)return;
+  const camera=seaCamera();camera.scale=Math.max(SEA_MIN,Math.min(SEA_MAX,camera.scale));
+  camera.x=Math.max(Math.min(0,view.clientWidth-world.offsetWidth*camera.scale),Math.min(0,camera.x));
+  camera.y=Math.max(Math.min(0,view.clientHeight-world.offsetHeight*camera.scale),Math.min(0,camera.y));
+  world.style.transform=`translate(${camera.x}px,${camera.y}px) scale(${camera.scale})`;
+  $('sea-scale').textContent=Number(camera.scale.toFixed(2))+'×';
+  document.querySelector('[data-action="zoom-in"]').disabled=camera.scale>=SEA_MAX;
+  document.querySelector('[data-action="zoom-out"]').disabled=camera.scale<=SEA_MIN;
+}
+function zoomSeaAt(scale,x,y){
+  const c=seaCamera(),next=Math.max(SEA_MIN,Math.min(SEA_MAX,scale)),ratio=next/c.scale;
+  c.x=x-(x-c.x)*ratio;c.y=y-(y-c.y)*ratio;c.scale=next;applySeaCamera();
+}
+function seaZoom(action){
+  if(action==='zoom-reset'){seaCameras[currentFriend().id]={x:0,y:0,scale:1};applySeaCamera();return;}
+  const view=$('sea-viewport');zoomSeaAt(seaCamera().scale*(action==='zoom-in'?1.25:.8),view.clientWidth/2,view.clientHeight*.42);
+}
+function setupSeaViewport(){
+  const view=$('sea-viewport'),pointers=new Map();let moved=false,travel=0;
+  applySeaCamera();
+  const local=e=>{const r=view.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
+  view.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='mouse'&&e.button!==0)return;
+    if(!pointers.size){moved=false;travel=0;}
+    pointers.set(e.pointerId,local(e));if(pointers.size===2)moved=true;
+  });
+  view.addEventListener('pointermove',e=>{
+    if(!pointers.has(e.pointerId))return;
+    const before=[...pointers.values()],old=pointers.get(e.pointerId),next=local(e);
+    pointers.set(e.pointerId,next);const after=[...pointers.values()];
+    travel+=Math.hypot(next.x-old.x,next.y-old.y);
+    if(travel>6||pointers.size>1)moved=true;
+    if(!moved)return;
+    e.preventDefault();view.setPointerCapture(e.pointerId);
+    const camera=seaCamera();
+    if(before.length===2){
+      const center=a=>({x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2});
+      const a=center(before),b=center(after),distance=a=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+      zoomSeaAt(camera.scale*distance(after)/Math.max(1,distance(before)),a.x,a.y);
+      camera.x+=b.x-a.x;camera.y+=b.y-a.y;
+    }else{camera.x+=next.x-old.x;camera.y+=next.y-old.y;}
+    applySeaCamera();
+  });
+  const release=e=>{pointers.delete(e.pointerId);if(view.hasPointerCapture(e.pointerId))view.releasePointerCapture(e.pointerId);};
+  view.addEventListener('pointerup',release);view.addEventListener('pointercancel',release);
+  // 拖动结束不误触打开섬；下一次正常点按仍可선택 。
+  view.addEventListener('click',e=>{if(moved){e.preventDefault();e.stopPropagation();moved=false;}},true);
+  view.addEventListener('wheel',e=>{e.preventDefault();const p=local(e);zoomSeaAt(seaCamera().scale*Math.exp(-e.deltaY*.002),p.x,p.y);},{passive:false});
+  view.addEventListener('keydown',e=>{
+    if(e.target!==view)return;
+    const c=seaCamera();if(['+','=','-','Home'].includes(e.key)){e.preventDefault();seaZoom(e.key==='Home'?'zoom-reset':e.key==='-'?'zoom-out':'zoom-in');}
+    else if(e.key.startsWith('Arrow')){e.preventDefault();c.x+=e.key==='ArrowLeft'?65:e.key==='ArrowRight'?-65:0;c.y+=e.key==='ArrowUp'?65:e.key==='ArrowDown'?-65:0;applySeaCamera();}
+  });
+}
+function setupCarousel(){
+  const box=$('carousel');box.scrollLeft=state.friend*286;let timer;
+  box.addEventListener('scroll',()=>{clearTimeout(timer);timer=setTimeout(()=>{if(state.page!=='home'||$('carousel')!==box||!box.isConnected)return;chooseFriend(Math.max(0,Math.min(friends.length-1,Math.round(box.scrollLeft/286))));document.querySelectorAll('.dots button').forEach((b,i)=>b.classList.toggle('selected',i===state.friend));},80);},{passive:true});
+  box.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();selectFriend(Math.max(0,Math.min(friends.length-1,state.friend+(e.key==='ArrowRight'?1:-1))));}});
+}
+function selectFriend(index){chooseFriend(index);state.ready=false;const b=$('carousel');if(b)b.scrollTo({left:index*286,behavior:'smooth'});document.querySelectorAll('.dots button').forEach((b,i)=>b.classList.toggle('selected',i===index));}
+function openSheet(content,{locked=false}={}){
+  const d=$('sheet');d.innerHTML=`${locked?'':'<button class="sheet-close" data-action="close-sheet" aria-label="닫기">×</button>'}${content}`;
+  if(!d.open)d.showModal();
+}
+function closeSheet(){if($('sheet').open)$('sheet').close();}
+function startWalk(){
+  if(stepMode==='real'&&!MotionSensor.snapshot().hasData){sensorSheet();return;}
+  state.walk=newWalk();
+  state.walk.seed=seedFrom(state.walk.id);
+  if(gpsMode==='real'&&!GPS.snapshot().usable){toast('위치를 켜고 준비가 완료되면 출발해 주세요.');state.walk=null;return;}
+  state.paused=false;if(stepMode==='real')MotionSensor.start();else MotionSensor.stop();go('walk');toast(gpsMode==='real'?'GPS 산책을 시작했어요. 야외에서 걸어 주세요.':stepMode==='real'?'걸음 감지를 시작했어요. 체험 경로는 240걸음으로 완성되며 언제든 마칠 수 있어요.':'산책 미리보기를 시작해요.');
+}
+function finishWalk(){
+  if(RoomClient.snapshot().room?.people.some(p=>p.recording)||uploading||state.walk?.memories.some(m=>m.pendingUpload)){toast('소리 동기화가 끝날 때까지 기다리거나 다시 시도해 주세요.');return;}
+  if(state.walk?.paired&&!amHost()){pauseWalking();showPairPause();toast('일시 정지했어요. 방을 만든 사람이 종료하고 저장해 주세요.');return;}
+  if(openingMic||recorder?.state==='recording'){toast('먼저 녹음을 멈추고 저장해 주세요.');return;}
+  pauseWalking();
+  openSheet(`<h2>이 섬의 이름을 지어 주세요</h2><p>함께 걸은 모든 길에는 기억할 순간이 있어요.</p><input id="island-name" class="input" maxlength="24" placeholder="예: 그날 다 하지 못한 말" aria-label="섬 이름">${primary('산책 저장하기','save-walk')}<button class="secondary" data-action="discard-walk">저장하지 않고 나가기</button><button class="secondary" data-action="resume">산책 계속하기</button>`,{locked:true});
+}
+function saveWalk(){
+  if(state.walk?.paired){RoomClient.send('finish',{name:$('island-name').value.trim()||'오늘, 함께 걸은 길'}).catch(e=>toast(e.message));return;}
+  GPS.stop();MotionSensor.stop();
+  const name=$('island-name').value.trim()||'오늘, 함께 걸은 길';state.walk.name=name;state.walk.geometry=Terrain.outline(state.walk.progress,state.walk.seed,routeFor(state.walk)||Terrain.route);const ownerId=state.walk.friendId||currentFriend().id;const list=journals[ownerId]??=[];list.push(state.walk);chooseFriend(friends.findIndex(f=>f.id===ownerId));state.selected=list.length-1;selectedIslandByFriend[ownerId]=state.selected;state.walk=null;closeSheet();go('detail');toast('현재 페이지에 섬을 저장했어요. 새로고침하면 기록이 지워져요.');
+}
+function fireworksLayout(walk,index){
+  const canvas=$('terrain'),fx=$('sound-fireworks');
+  const world=canvas.getBoundingClientRect(),overlay=fx.getBoundingClientRect();
+  const convert=p=>{const pixel=Terrain.pixelPoint(canvas,p);return {x:(world.left-overlay.left+pixel.x)*393/overlay.width,
+    y:(world.top-overlay.top+pixel.y)*460/overlay.height};};
+  const geometry=walk.geometry||Terrain.outline(walk.progress,walk.seed,routeFor(walk)||Terrain.route);
+  const object=Terrain.placements(geometry,walk.seed,walk.memories,routeFor(walk)||Terrain.route).find(p=>p.memoryIndex===index);
+  const p=object?{x:object.x,y:object.y-object.h*.4}:Terrain.at(walk.memories[index].position);
+  const mapPoint=p=>walk.gpsMode==='real'?Terrain.screenPoint(p,geometry):p;
+  const points=geometry.map(p=>convert(mapPoint(p)));
+  return {origin:convert(mapPoint(p)),bounds:{left:Math.max(35,Math.min(...points.map(p=>p.x))-18),
+    right:Math.min(358,Math.max(...points.map(p=>p.x))+18),top:Math.max(65,Math.min(...points.map(p=>p.y))-35),
+    bottom:Math.min(410,Math.max(...points.map(p=>p.y))+15)}};
+}
+// 音频只存在当前页面，不会上传。每次只播放一段，避免声音重叠。
+function stopAudio(){
+  soundAnalyser=null;SoundFireworks.stop();
+  if(audioElement){audioElement.onended=null;audioElement.pause();audioElement=null;}
+  if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}
+  state.playingMemory=-1;
+}
+function audioEnded(){const resume=resumeReplay;resumeReplay=false;stopAudio();if(state.page==='replay'&&resume)state.replay.playing=true;if(['detail','replay'].includes(state.page))render();}
+function playMemory(index,auto=false){
+  const w=currentWalk(),m=w.memories[index];if(!m)return;
+  if(m.id&&!m.url){if(m.loading)return;m.loading=true;sharedAudio(m).then(()=>{m.loading=false;if(currentWalk()===w&&['detail','replay'].includes(state.page))playMemory(index,auto);}).catch(e=>{m.loading=false;toast(e.message);});return;}
+  if(state.playingMemory===index&&!auto){audioEnded();return;}
+  if(!auto)state.selectedMemory=index;
+  if(state.page==='replay')state.replay.memoryIndex=index;
+  const wasPlaying=state.page==='replay'&&state.replay.playing;stopAudio();state.playingMemory=index;
+  if(state.page==='replay'){resumeReplay=wasPlaying;state.replay.playing=false;}
+  burst();
+  const AudioEngine=window.AudioContext||window.webkitAudioContext;
+  if(!AudioEngine){toast('이 브라우저는 소리 불꽃을 지원하지 않아요.');audioEnded();return;}
+  audioContext=new AudioEngine();const soundContext=audioContext;
+  soundAnalyser=soundContext.createAnalyser();soundAnalyser.fftSize=1024;soundAnalyser.smoothingTimeConstant=.65;
+  soundAnalyser.connect(soundContext.destination);soundContext.resume().catch(()=>{});
+  SoundFireworks.start(soundAnalyser,fireworksLayout(w,index));
+  if(m.url){audioElement=new Audio(m.url);
+    soundContext.createMediaElementSource(audioElement).connect(soundAnalyser);audioElement.onended=audioEnded;audioElement.onerror=()=>{toast('지금은 이 녹음을 재생할 수 없어요.');audioEnded();};audioElement.play().catch(()=>{toast('재생하지 못했어요. 다시 눌러 주세요.');audioEnded();});}
+  else{
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC){toast('이 브라우저에서는 체험 소리를 재생할 수 없어요.');audioEnded();return;}
+    const ac=audioContext;
+    [440,554,659,880].forEach((frequency,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=frequency;o.type='sine';o.connect(g);g.connect(soundAnalyser);const t=ac.currentTime+i*.15;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.03);g.gain.exponentialRampToValueAtTime(.001,t+1.1);o.start(t);o.stop(t+1.2);if(i===3)o.onended=()=>{if(audioContext===ac)audioEnded();};});
+    // 声音来源在播放器标明，回听时不再弹出技术说明。
+  }
+  if(['detail','replay'].includes(state.page))render();
+}
+async function beginRecording(){
+  if(openingMic||recorder?.state==='recording')return;
+  stopAudio();
+  openSheet(`<h2>지금의 순간 담기</h2><p>지금 들리는 소리를 이 섬에 남겨 보세요.</p>${primary('마이크로 녹음하기','start-mic')}<button class="secondary" data-action="add-demo">소리 미리 듣기</button>`);
+}
+async function startMic(){
+  if(openingMic)return;
+  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){toast('녹음은 localhost 또는 HTTPS에서 사용할 수 있어요. 체험 소리도 들어볼 수 있어요.');return;}
+  openingMic=true;const button=document.querySelector('[data-action="start-mic"]');if(button){button.disabled=true;button.textContent='마이크 권한을 요청하는 중…';}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(state.page!=='walk'||!$('sheet').open){stream.getTracks().forEach(t=>t.stop());openingMic=false;return;}
+    recorder=new MediaRecorder(stream);chunks=[];recordStart=performance.now();recordPoint=state.walk.progress;const recordingWalk=state.walk,recordElapsed=state.walk.duration,recordTrackIndex=Math.max(0,state.walk.track.length-1);
+    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+    recorder.onstop=()=>{const duration=(performance.now()-recordStart)/1000;stream.getTracks().forEach(t=>t.stop());clearInterval(recordTimer);openingMic=false;
+      if(chunks.length&&state.walk){const blob=new Blob(chunks,{type:recorder.mimeType});const memory={name:'지금의 소리 '+(state.walk.memories.length+1),position:recordPoint,elapsed:recordElapsed,duration,url:URL.createObjectURL(blob),blob,pendingUpload:state.walk.paired};rememberGPS(memory,recordingWalk,recordTrackIndex);state.walk.memories.push(memory);closeSheet();render();burst();nameSound(state.walk.memories.at(-1),true);}else{if(paired())RoomClient.send('recording',{active:false}).catch(()=>{});closeSheet();toast('소리가 녹음되지 않았어요. 다시 시도해 주세요.');}};
+    recorder.onerror=()=>{if(paired())RoomClient.send('recording',{active:false}).catch(()=>{});stream.getTracks().forEach(t=>t.stop());clearInterval(recordTimer);openingMic=false;closeSheet();toast('녹음이 중단됐어요. 다시 시도해 주세요.');};
+    if(state.walk.paired)await RoomClient.send('recording',{active:true});
+    recorder.start();openingMic=false;
+    openSheet(`<h2>지금의 소리를 담고 있어요</h2><p>최대 30초 동안 녹음해요. 소리를 재생하면 섬 위에 불꽃이 피어나요.</p><p class="record-time" id="record-time">00:00</p><div class="waveform">${Array.from({length:35},(_,i)=>`<i style="--i:${i}"></i>`).join('')}</div>${primary('녹음 종료 및 저장','stop-record')}`,{locked:true});
+    recordTimer=setInterval(()=>{const elapsed=(performance.now()-recordStart)/1000;if($('record-time'))$('record-time').textContent=clock(elapsed);if(elapsed>=30&&recorder.state==='recording')recorder.stop();},200);
+  }catch(error){if(paired())RoomClient.send('recording',{active:false}).catch(()=>{});openingMic=false;if(stream)stream.getTracks().forEach(t=>t.stop());toast('마이크 권한이 필요해요. 체험 소리를 들어볼 수도 있어요.');beginRecording();}
+}
+function nameSound(memory,isNew=false){
+  if(!memory)return;
+  pendingSoundName={memory,isNew,wasPaused:state.paused};
+  if(state.page==='walk'){if(!state.walk?.paired)pauseWalking();}
+  else{resumeReplay=false;stopAudio();state.replay.playing=false;}
+  openSheet(`<h2>${isNew?'이 소리의 이름을 지어 주세요':'소리 이름 수정'}</h2><p>무슨 소리였는지 적거나 기본 이름으로 남겨도 좋아요.</p><input id="sound-name" class="input" aria-label="녹음 이름" maxlength="32" value="${esc(isNew?'':memory.name)}" placeholder="예: 길가의 바람">${primary('이름 저장','save-sound-name')}<button class="secondary" data-action="skip-sound-name">${isNew?'나중에 하기':'취소'}</button>`,{locked:true});
+}
+function finishSoundName(save){
+  if(!pendingSoundName)return;
+  const {memory,wasPaused}=pendingSoundName;
+  if(save){const value=$('sound-name').value.trim();if(value)memory.name=value;}
+  pendingSoundName=null;closeSheet();if(state.page==='walk'&&!state.walk?.paired){if(wasPaused)pauseWalking();else resumeWalking();}
+  if(memory.pendingUpload)uploadMemory(memory);else if(memory.id&&save)renameSharedMemory(memory).catch(e=>toast(e.message));
+  render();toast(save?'소리 이름을 저장했어요.':'기본 이름으로 저장했어요. 추억 보기에서 바꿀 수 있어요.');
+}
+function showSounds(){const w=currentWalk();openSheet(`<h2>길 위의 작은 메아리</h2><p>${w.memories.length} 개의 소리 · 다시 듣기와 이름 변경</p><div class="sound-list">${w.memories.map((m,i)=>`<div class="sound-row"><button data-action="sheet-play-memory" data-index="${i}">${esc(m.name)} · ${clock(m.duration)}</button><button data-action="rename-sound" data-index="${i}">이름 짓기</button></div>`).join('')||'<p>이번 산책에는 아직 녹음이 없어요.</p>'}</div>`);}
+
+// 所有按钮集中在这里，方便初学者找到一个按钮会做什么。
+document.addEventListener('click',event=>{
+  const b=event.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action,index=Number(b.dataset.index);
+  if(a==='add-friend'){showFriendInvite();return;}
+  if(a==='copy-invite'){copyFriendInvite();return;}
+  if(a==='accept-friend'){acceptFriendInvite();return;}
+  if(a==='dismiss-invite'){dismissFriendInvite();return;}
+  if(a==='edit-profile'){editProfile();return;}
+  if(a==='choose-avatar'){profileAvatar=b.dataset.avatar;document.querySelectorAll('[data-action="choose-avatar"]').forEach(el=>{const active=el.dataset.avatar===profileAvatar;el.classList.toggle('chosen',active);el.setAttribute('aria-pressed',active);});return;}
+  if(a==='save-profile'){saveProfile();return;}
+  if(['select-friend','scroll-friend'].includes(a)){selectFriend(index);return;}
+  if(a==='zoom-in'||a==='zoom-out'||a==='zoom-reset'){seaZoom(a);return;}
+  if(a==='home'){go('home');return;}
+  if(a==='overview'){go('overview');return;}
+  if(a==='select-island'){if(!currentList()[index])return;state.selected=index;selectedIslandByFriend[currentFriend().id]=index;render();return;}
+  if(a==='detail'){resumeReplay=false;go('detail');return;}
+  if(a==='prepare'){state.ready=false;go('prepare');return;}
+  if(['create-room','join-room','leave-room','pair-ready','pair-start','pair-resume'].includes(a)){pairAction(a);return;}
+  if(a==='enable-gps'){gpsMode='real';GPS.start();return;}
+  if(a==='solo-start'){if(paired())return;gpsMode='real';startWalk();return;}
+  if(a==='demo-start'){gpsMode='demo';stepMode='demo';GPS.stop();startWalk();return;}
+  if(a==='retry-upload'){state.walk.memories.filter(m=>m.pendingUpload).forEach(uploadMemory);return;}
+  if(a==='invite'){openSheet(`<h2>동행 연결 체험</h2><p>다음 버튼으로 동행 체험을 시작할 수 있어요.</p>${primary('친구와 함께하는 산책 체험','ready')}`);return;}
+  if(a==='ready'){state.ready=true;closeSheet();render();return;}
+  if(a==='motion-options'){sensorSheet();return;}
+  if(a==='enable-motion'){b.disabled=true;MotionSensor.enable().then(ok=>{if(ok)stepMode='real';render();if($('sheet').open)sensorSheet();});return;}
+  if(a==='demo-motion'){stepMode='demo';MotionSensor.stop();closeSheet();render();return;}
+  if(a==='start'){if(state.ready)startWalk();return;}
+  if(a==='record'){beginRecording();return;}
+  if(a==='start-mic'){startMic();return;}
+  if(a==='stop-record'){if(recorder?.state==='recording')recorder.stop();b.disabled=true;return;}
+  if(a==='add-demo'){if(state.walk.paired){toast('함께 걷는 동안 곁의 소리를 녹음해 주세요.');return;}const memory=demoMemory('살랑이는 풍경 소리',state.walk.progress);rememberGPS(memory,state.walk);state.walk.memories.push(memory);closeSheet();render();burst();nameSound(state.walk.memories.at(-1),true);return;}
+  if(a==='pause'){pauseWalking();openSheet(`<h2>잠시 쉬어 가도 괜찮아요</h2><p>경로 기록과 걸음 감지를 멈췄어요. 준비되면 다시 함께 걸어요.</p>${primary('산책 계속하기','resume')}<button class="secondary" data-action="finish">산책 마치기</button>`,{locked:true});return;}
+  if(a==='resume'){if(state.walk?.paired){showPairPause();return;}resumeWalking();closeSheet();return;}
+  if(a==='finish'){finishWalk();return;}
+  if(a==='save-walk'){saveWalk();return;}
+  if(a==='discard-walk'){
+    if(state.walk?.paired){RoomClient.send('finish',{discard:true}).catch(e=>toast(e.message));return;}
+    GPS.stop();MotionSensor.stop();
+    for(const m of state.walk.memories)if(m.url)URL.revokeObjectURL(m.url);
+    state.walk=null;state.paused=false;closeSheet();go('overview');toast('이번 산책은 저장하지 않았어요.');return;
+  }
+  if(a==='close-sound'){stopAudio();SoundFireworks.clear();state.selectedMemory=-1;render();return;}
+
+  if(a==='island-view'||a==='map-view'){state.view=a==='island-view'?'island':'map';lastTerrainTick=-1;render();return;}
+  if(a==='replay'){go('replay');state.replay={progress:0,speed:2,playing:true};currentWalk().memories.forEach(m=>m.replayed=false);render();return;}
+  if(a==='toggle-replay'){if(state.playingMemory>=0){resumeReplay=false;stopAudio();}if(state.replay.progress>=1){state.replay.progress=0;currentWalk().memories.forEach(m=>m.replayed=false);}state.replay.playing=!state.replay.playing;render();return;}
+  if(a==='speed'){state.replay.speed=Number(b.dataset.speed);render();return;}
+  if(a==='play-memory'){playMemory(index);return;}
+  if(a==='sheet-play-memory'){closeSheet();playMemory(index);return;}
+  if(a==='sound-list'){showSounds();return;}
+  if(a==='rename-sound'){nameSound(currentWalk().memories[index]);return;}
+  if(a==='save-sound-name'){finishSoundName(true);return;}
+  if(a==='skip-sound-name'){finishSoundName(false);return;}
+
+  if(a==='close-sheet'){closeSheet();return;}
+  if(a==='friend-help'){openSheet('<h2>함께 걷는 친구</h2><p>카드를 좌우로 넘겨 친구를 선택해 주세요. 친구 추가에서 초대 링크를 보낼 수 있어요.</p>'+primary('알겠어요','close-sheet'));return;}
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='timeline'){
+    stopAudio();resumeReplay=false;state.replay.progress=Number(e.target.value)/1000;
+    currentWalk().memories.forEach(m=>m.replayed=m.position<=state.replay.progress*currentWalk().progress);
+    lastTerrainTick=-1;
+  }
+});
+
+$('screen').addEventListener('click',e=>{
+  if(e.target.id!=='terrain'||!['detail','replay'].includes(state.page))return;
+  const r=e.target.getBoundingClientRect(),screenPoint=Terrain.canvasPoint(e.target,e.clientX-r.left,e.clientY-r.top),sx=screenPoint.x,sy=screenPoint.y;
+  const w=currentWalk(),visible=visibleProgress(w),routeData=routeFor(w)||Terrain.route,shape=w.gpsMode==='real'?Terrain.outline(1,w.seed,routeData):state.page==='replay'?Terrain.outline(visible,w.seed):w.geometry;
+  const {x,y}=w.gpsMode==='real'?Terrain.worldPoint({x:sx,y:sy},shape):{x:sx,y:sy};
+  let index=-1;
+  if(state.view==='map')index=w.memories.findIndex(m=>{const p=m.worldPosition||Terrain.at(m.position);return m.position<=visible&&Math.hypot(x-p.x,y-p.y)<23;});
+  else{
+    const decoration=Terrain.placements(shape,w.seed,w.memories,routeData).find(p=>w.memories[p.memoryIndex].position<=visible&&x>=p.x-p.w/2-7&&x<=p.x+p.w/2+7&&y>=p.y-p.h-7&&y<=p.y+7);
+    if(decoration)index=decoration.memoryIndex;
+  }
+  if(index>=0)openMemory(index);
+});
+
+$('sheet').addEventListener('cancel',e=>{if(!Profile.get()||state.paused||pendingSoundName||recorder?.state==='recording')e.preventDefault();});
+function frame(now){
+  if(['detail','replay'].includes(state.page)&&!currentWalk())go('overview');
+  const dt=Math.min((now-lastFrame)/1000,.1)||0;lastFrame=now;
+  if(state.page==='walk'&&!state.paused){
+    const w=state.walk;if(!w.paired)w.duration+=dt;
+    if(w.paired){
+      const r=RoomClient.snapshot().room,other=r.people.find(p=>p.id!==myPerson()?.id);
+      if($('step-hint'))$('step-hint').textContent=RoomClient.snapshot().lost?'연결이 불안정해요 · 다시 연결 중':!GPS.snapshot().usable?'정확한 위치를 기다려요 · 경로 기록 대기':MotionSensor.snapshot().stale?'동작 데이터를 기다려요 · 물결 대기':`나 ${Math.round(MotionSensor.snapshot().cadence)} · 동행자 ${Math.round(other?.cadence||0)} 걸음/분`;
+    }else if(w.motionMode==='real'){
+      const sensor=MotionSensor.snapshot();w.steps=sensor.count;if(w.gpsMode!=='real')w.progress=Math.min(1,w.steps/240);
+      w.phaseA+=sensor.cadence/60*dt;
+      if(!w.stepFrames.length||w.duration-w.stepFrames.at(-1).time>=.5)w.stepFrames.push({time:w.duration,phaseA:w.phaseA,phaseB:w.duration*1.47+.45,cadenceA:sensor.cadence/60,cadenceB:1.47});
+      if($('step-hint'))$('step-hint').textContent=sensor.stale?'센서 응답이 없어요 · 페이지를 열어 두세요':`${Math.round(sensor.cadence)} 걸음/분 · ${w.memories.length} 개의 소리`;
+    }else if(w.gpsMode!=='real')w.progress=Math.min(1,w.progress+dt/90);
+    if(w.gpsMode!=='real')w.distance=w.progress*1.48;
+    $('walk-time').textContent=clock(w.duration);$('walk-distance').textContent=w.distance.toFixed(2);$('walk-steps').textContent=(w.motionMode==='real'?w.steps:Math.floor(w.progress*3600)).toLocaleString();
+    if(w.gpsMode!=='real'&&w.motionMode!=='real'&&w.progress>=1&&!openingMic&&recorder?.state!=='recording'&&!pendingSoundName)finishWalk();
+  }
+  if(state.page==='replay'){
+    const w=currentWalk(),r=state.replay;
+    if(r.playing){r.progress=Math.min(1,r.progress+dt*r.speed/32);for(let i=0;i<w.memories.length;i++){const m=w.memories[i];if(!m.replayed&&(w.gpsMode==='real'?(m.elapsed||0)<=r.progress*w.duration:m.position<=r.progress*w.progress)){m.replayed=true;playMemory(i,true);break;}}if(r.progress>=1)r.playing=false;}
+    if($('timeline')){$('timeline').value=Math.round(r.progress*1000);$('replay-time').textContent=clock(r.progress*w.duration);$('replay-status').textContent=state.playingMemory>=0?'그때의 소리를 듣는 중':r.progress>=1?'재생 완료':r.playing?'재생 중':'일시 정지됨';$('toggle-replay').textContent=r.playing?'Ⅱ':'▶';}
+  }
+  const c=$('terrain');if(c){
+    const walk=state.page==='walk'?state.walk:currentWalk(),p=visibleProgress(walk);
+    // 静态画面只在进度变化时重画；散步时保留波浪动画。
+    const tick=Math.floor(now/(state.page==='walk'?50:100));
+    if(state.view==='map'){StreetMap.mount(c,walk,mapOptions(walk));}
+    else if(tick!==lastTerrainTick){Terrain.draw(c,p,state.page==='walk'?walk.duration:state.page==='replay'?state.replay.progress*walk.duration:now/1000,{selectedMemory:state.playingMemory>=0?state.playingMemory:state.selectedMemory,map:state.view==='map',walking:state.page==='walk'&&!state.paused,memories:visibleMemories(walk),seed:walk.seed,routeData:routeFor(walk),steps:waveSteps(walk),geometry:state.page!=='walk'&&state.page!=='replay'?walk.geometry:null});lastTerrainTick=tick;}
+  }
+  if(state.page==='walk'&&$('pair-extra'))$('pair-extra').innerHTML=state.walk.memories.some(m=>m.pendingUpload)&&!uploading?'<button data-action="retry-upload">소리 동기화 재시도</button>':'';
+  if(audioElement&&$('sound-progress'))$('sound-progress').style.width=`${audioElement.currentTime/(audioElement.duration||1)*100}%`;
+  SoundFireworks.draw(now);
+  requestAnimationFrame(frame);
+}
+window.addEventListener('pagehide',()=>{GPS.stop();if(stream)stream.getTracks().forEach(t=>t.stop());clearInterval(recordTimer);stopAudio();});
+// ---------- GPS 与两人同行 ----------
+let gpsMode='demo',pairApplying=false,pairBusy=false,pairSentAt=0,pairSending=false,uploading=0,lastPairStatus='',lastPairError=0,reconnectNeedsPause=false,connectionFailureSince=0; 
+const gpsLabels={idle:'아직 꺼져 있어요',waiting:'위치를 확인하는 중…',ready:'위치 확인 완료',weak:'정확도가 낮아요. 야외로 이동해 주세요',insecure:'HTTPS가 필요해요',unsupported:'지원하지 않는 브라우저예요',denied:'위치 권한이 필요해요',timeout:'위치 확인 시간이 초과됐어요. 다시 시도해 주세요',unavailable:'지금은 위치를 확인할 수 없어요',background:'백그라운드 전환으로 위치 기록 중지'};
+const paired=()=>!!RoomClient.snapshot().session;
+const myPerson=()=>RoomClient.snapshot().room?.people.find(p=>p.id===RoomClient.snapshot().session?.personId);
+const amHost=()=>RoomClient.snapshot().room?.hostId===RoomClient.snapshot().session?.personId;
+function gpsText(){const s=GPS.snapshot();return (gpsLabels[s.status]||'아직 꺼져 있어요')+(s.fix?` · ±${Math.round(s.fix.accuracy)}m`:'');}
+function routeFor(w){if(w.gpsMode!=='real')return null;const time=state.page==='replay'?state.replay.progress*w.duration:Infinity;return Geo.route((w.track||[]).filter(p=>p.elapsed<=time));}
+function visibleProgress(w){return w.gpsMode==='real'?1:state.page==='replay'?state.replay.progress*w.progress:w.progress;}
+function visibleMemories(w){return w.memories.filter(m=>!m.pendingUpload).map(m=>w.gpsMode==='real'&&state.page==='replay'&&(m.elapsed||0)>state.replay.progress*w.duration?{...m,position:2}:m);}
+function rememberGPS(m,w,index=null){if(w.gpsMode!=='real')return;const i=index??Math.max(0,w.track.length-1);m.trackIndex=i;m.location=w.track[i]||null;m.elapsed??=w.duration;m.position=0;const route=Geo.route(w.track.slice(0,i+1));m.worldPosition=route.at(-1);m.birthGeometry=Terrain.outline(1,w.seed,route);}
+function prepareMarkup(){
+  const {room,lost}=RoomClient.snapshot(),me=myPerson(),other=room?.people.find(p=>p.id!==me?.id),companion=other?.name||currentFriend().name;
+  return nav(`${companion}와 함께 출발해요`,room?'서로를 기다리며 함께 출발해요':'방을 만들거나 친구의 방 코드를 입력해 주세요','overview')+`<div class="prepare-content"><div class="pair-card"><span class="eyebrow">WALK TOGETHER</span><h2>${esc(companion)}와 함께</h2>${room?`<p class="room-code-label">방 코드: ${room.code}</p>`:''}${room?`<div class="pair-profile-avatars">${room.people.map(p=>`<span class="avatar avatar-symbol" role="img" aria-label="${esc(p.name)}의 프로필 이미지">${esc(p.avatar||'🌿')}</span>`).join('')}</div><p>${room.people.map(p=>`${p.id===me?.id?'나 ('+esc(p.name)+'）':esc(p.name)} · ${p.online?'연결됨':'연결 끊김'} · ${p.ready?'준비 완료':'준비 전'}`).join('<br>')}</p><p>${lost?'다시 연결하는 중…':other?'두 사람이 연결됐어요. 각자 권한을 허용하고 준비해 주세요.':'옆의 친구에게 방 코드를 알려 주세요.'}</p><button class="secondary" data-action="leave-room">방 나가기</button>`:`<p>${esc(companion)}와 연결하고 함께 출발해요.</p>${primary('함께 걸을 방 만들기','create-room')}<div class="join-row"><input class="input" id="room-code" maxlength="6" autocomplete="off" placeholder="6자리 방 코드" aria-label="방 코드"><button class="motion-mode" data-action="join-room">참여하기</button></div><p>위치와 걸음, 소리는 동행자와만 공유해요.</p>`}</div><div class="permissions"><div class="permission-row"><strong>현재 위치</strong><button class="motion-mode" id="gps-mode" data-action="enable-gps">${gpsMode==='real'?gpsText():'GPS 켜기'}</button></div><div class="permission-row"><strong>걸음 감지</strong><button class="motion-mode" id="motion-mode" data-action="motion-options">${stepMode==='real'?motionStatus():'걸음 감지 켜기'}</button></div><div class="permission-row"><strong>마이크</strong><span>녹음할 때 허용</span></div></div><p class="prepare-note">페이지를 열어 두면 발걸음이 모여 섬이 돼요.</p>${room?`${primary(me?.ready?'준비 완료 · 친구를 기다려요':'준비됐어요','pair-ready')}${amHost()?primary('함께 출발하기','pair-start'): '<p class="prepare-note">둘 다 준비되면 방을 만든 사람이 시작해 주세요.</p>'}`:`${primary('혼자 산책하기','solo-start')}<button class="secondary" data-action="demo-start">산책 미리보기</button>`}</div>`;
+}
+function updateSensors(){
+  if($('gps-mode'))$('gps-mode').textContent=gpsText();
+  const sensor=MotionSensor.snapshot();
+  if($('motion-mode'))$('motion-mode').textContent=stepMode==='real'?motionStatus():'걸음 감지 켜기';
+  const me=myPerson();
+  if(paired()&&me?.ready&&(!GPS.snapshot().usable||sensor.stale))RoomClient.send('ready',{ready:false}).catch(()=>{});
+}
+GPS.onChange(data=>{
+  updateSensors();
+  if(state.page==='walk'&&!state.paused&&state.walk?.gpsMode==='real'){
+    if(data.status==='denied'||data.status==='background'){pauseWalking(data.status==='denied'?'위치 권한이 꺼져 일시 정지했어요':'백그라운드로 전환되어 일시 정지했어요');if(paired())showPairPause();else openSheet(`<h2>위치 기록이 일시 정지됐어요</h2><p>페이지로 돌아와 위치를 허용한 뒤 계속해 주세요.</p>${primary('산책 계속하기','resume')}`,{locked:true});}
+    if(!paired()&&data.usable){const w=state.walk,last=w.track.at(-1);if(w.track.length<5000&&Geo.accept(last,data.fix)){if(last&&!w.segmentStart)w.distance+=Geo.distance(last,data.fix)/1000;w.track.push({...data.fix,elapsed:w.duration});w.segmentStart=false;}}
+  }
+});
+function showPairPause(){if(pendingSoundName||uploading||openingMic||recorder?.state==='recording')return;const r=RoomClient.snapshot().room;if(!r||r.status!=='paused')return;openSheet(`<h2>함께하는 산책이 잠시 멈췄어요</h2><p>${esc(r.reason||'잠시 쉬고 준비되면 계속해요.')}</p><p>각자 준비를 누른 뒤 방을 만든 사람이 계속해 주세요.</p><button class="secondary" data-action="enable-gps">위치 다시 켜기</button><button class="secondary" data-action="motion-options">걸음 감지 확인</button>${primary(myPerson()?.ready?'준비됐어요':'계속할 준비 완료','pair-ready')}${amHost()?primary('함께 계속 걷기','pair-resume'):''}<button class="secondary" data-action="finish">산책 마치기</button>`,{locked:true});}
+function newWalk(pairRoom=null){return {friendId:currentFriend().id,id:pairRoom?'room-'+pairRoom.code+'-'+pairRoom.startedAt:'walk-'+Date.now(),name:pairRoom?.name||'아직 이름 없는 섬',place:gpsMode==='real'?'함께 걸은 길':'서울 · 서울숲',date:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()).replaceAll('-','.'),duration:0,distance:0,progress:gpsMode==='real'?1:0,memories:[],demo:false,motionMode:stepMode,gpsMode,steps:0,phaseA:0,stepFrames:[],track:[],paired:!!pairRoom};}
+RoomClient.onChange(room=>{
+  connectionFailureSince=0;
+  if(reconnectNeedsPause&&room?.status==='walking'){reconnectNeedsPause=false;RoomClient.send('pause').catch(()=>{});return;}
+  if(!room){lastPairStatus='';if(state.walk?.paired){MotionSensor.stop();GPS.stop();state.walk=null;state.paused=false;closeSheet();go('overview');toast('방이 종료되었거나 서비스가 업데이트됐어요. 새 방을 만들어 주세요.');}else if(state.page==='prepare')render();return;}
+  const roomFriendIndex=syncRoomFriend(room);
+  if(room.status==='lobby'){if(state.page==='prepare')refreshLobby(room);return;}
+  if(room.status==='discarded'){
+    MotionSensor.stop();GPS.stop();state.walk=null;closeSheet();RoomClient.leave().catch(()=>{});go('overview');toast('방을 만든 사람이 저장하지 않고 산책을 마쳤어요.');return;
+  }
+  if(!state.walk||!state.walk.paired){
+    if(Number.isInteger(roomFriendIndex))chooseFriend(roomFriendIndex);
+    gpsMode='real';stepMode='real';state.walk=newWalk(room);state.walk.seed=seedFrom(state.walk.id);state.page='walk';state.paused=true;MotionSensor.start();
+    // 刷新恢复的设备必须重新获得传感器数据，不能假装仍在正常同行。
+    if(!MotionSensor.snapshot().hasData||['idle','denied','insecure','unsupported','background'].includes(GPS.snapshot().status))RoomClient.send('pause',{reason:'산책에 다시 들어왔어요. 위치와 동작 권한을 확인한 뒤 계속해 주세요'}).catch(()=>{});
+    render();
+  }
+  const w=state.walk;w.roomCredentials={...RoomClient.snapshot().session};w.duration=room.duration;w.distance=room.distance/1000;w.track=room.track;w.stepFrames=room.frames;w.steps=room.people.reduce((sum,p)=>sum+p.steps,0);
+  const old=new Map(w.memories.filter(m=>m.id).map(m=>[m.id,m]));
+  w.memories=room.memories.map(m=>{let item=old.get(m.id);if(item){item.name=m.name;return item;}item={...m,url:null,position:0};rememberGPS(item,w,m.trackIndex);return item;}).concat(w.memories.filter(m=>m.pendingUpload));
+  const changed=lastPairStatus!==room.status;lastPairStatus=room.status;
+  pairApplying=true;
+  if(room.status==='walking'){
+    if(state.paused){state.paused=false;MotionSensor.resume();GPS.ensure();if(!pendingSoundName&&!openingMic&&recorder?.state!=='recording')closeSheet();}
+  }else if(room.status==='paused'){state.paused=true;MotionSensor.pause();if(changed)GPS.stop();if(changed)showPairPause();}
+  else if(room.status==='finished'){
+    MotionSensor.stop();GPS.stop();w.name=room.name;w.geometry=Terrain.outline(1,w.seed,Geo.route(w.track));
+    const ownerId=w.friendId||currentFriend().id,list=journals[ownerId]??=[];if(!list.some(x=>x.id===w.id))list.push(w);chooseFriend(friends.findIndex(f=>f.id===ownerId));state.selected=list.findIndex(x=>x.id===w.id);selectedIslandByFriend[ownerId]=state.selected;state.walk=null;closeSheet();
+    RoomClient.leave().catch(()=>{});go('detail');toast('함께 만든 섬을 저장했어요. 그때의 소리를 다시 들어보세요.');
+  }
+  pairApplying=false;
+});
+RoomClient.onError(error=>{
+  if(state.page==='walk'&&state.walk?.paired){connectionFailureSince||=Date.now();if(Date.now()-lastPairError>10000){lastPairError=Date.now();toast('연결이 불안정해 다시 연결하고 있어요. 연결이 없는 동안 경로는 추가하지 않아요.');}}
+  else if(state.page==='prepare'&&Date.now()-lastPairError>10000){lastPairError=Date.now();toast(error.message);}
+});
+async function pairAction(action){
+  if(!Profile.get()&&['create-room','join-room'].includes(action)){editProfile();return;}
+  if(pairBusy)return;pairBusy=true;
+  try{
+    if(action==='create-room'||action==='join-room'){
+      await Social.sync();const name=Profile.get()?.name||'동행자',code=$('room-code')?.value.trim().toUpperCase();
+      if(action==='join-room'&&!/^[A-F0-9]{6}$/.test(code||''))throw new Error('6자리 방 코드를 입력해 주세요');
+      await RoomClient.connect(action==='create-room'?'create':'join',name,code,state.friend);
+    }else if(action==='leave-room'){await RoomClient.leave();render();}
+    else if(action==='pair-ready'){
+      if(state.page==='walk')MotionSensor.monitor();const sensor=MotionSensor.snapshot();if(!GPS.snapshot().usable){gpsMode='real';GPS.start();throw new Error('위치를 확인 중이에요. 위치가 준비되면 준비 버튼을 눌러 주세요.');}
+      if(stepMode!=='real'||sensor.stale){sensorSheet();throw new Error('걸음 감지를 켜고 센서가 준비될 때까지 기다려 주세요.');}
+      await RoomClient.send('ready',{ready:true,gpsReady:true,motionReady:true});if(state.page==='walk')showPairPause();
+    }else if(action==='pair-start'||action==='pair-resume')await RoomClient.send(action==='pair-start'?'start':'resume');
+  }catch(e){toast(e.message);}finally{pairBusy=false;}
+}
+async function uploadMemory(m){
+  if(!m.blob||!paired())return;uploading++;
+  try{
+    const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(m.blob);});
+    const blob=m.blob;await RoomClient.send('memory',{name:m.name,duration:m.duration,trackIndex:m.trackIndex,elapsed:m.elapsed,type:blob.type,data});
+    m.pendingUpload=false;m.blob=null;if(m.url)URL.revokeObjectURL(m.url);
+    if(state.walk){state.walk.memories=state.walk.memories.filter(x=>x!==m);render();}
+  }catch(e){m.pendingUpload=true;toast('소리가 동기화되지 않아 이 기기에 남아 있어요. 소리 동기화 재시도를 눌러 주세요.');}
+  finally{uploading--;if(state.paused&&state.page==='walk')showPairPause();}
+}
+async function renameSharedMemory(m){
+  const credentials=currentWalk().roomCredentials;
+  const response=await fetch(`/api/rooms/${credentials.code}/rename-memory`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+credentials.token},body:JSON.stringify({id:m.id,name:m.name})});
+  if(!response.ok)throw new Error('이름을 동기화하지 못했어요. 방이 만료됐을 수 있어요');
+}
+async function sharedAudio(m){
+  if(m.url||!m.id)return;
+  const {session}=RoomClient.snapshot();const credentials=state.walk?.roomCredentials||currentWalk()?.roomCredentials||session;
+  if(!credentials)throw new Error('방 접근 정보가 없어요. 원래 페이지에서 들어 주세요');
+  const response=await fetch(`/api/rooms/${credentials.code}/audio/${m.id}`,{headers:{Authorization:'Bearer '+credentials.token}});if(!response.ok)throw new Error('녹음이 만료됐거나 지금 불러올 수 없어요');m.url=URL.createObjectURL(await response.blob());
+}
+let pairTelemetryTimer=setInterval(async()=>{
+  if(!paired()||!state.walk?.paired||document.hidden||pairSending)return;
+  const sensor=MotionSensor.snapshot(),gps=GPS.snapshot();
+  // 缺少新定位不等于用户일시 정지；只发送可用定位，过期步频按 0 处理。
+  if(!state.paused&&$('step-hint')&&(sensor.stale||!gps.usable))$('step-hint').textContent=!gps.usable?'정확한 위치를 기다려요 · 경로 기록 대기':'동작 데이터를 기다려요 · 물결 대기';
+  pairSending=true;
+  try{await RoomClient.send('telemetry',{steps:sensor.count,cadence:sensor.cadence,gps:gps.usable?gps.fix:null,recording:openingMic||recorder?.state==='recording'||!!pendingSoundName||uploading>0});}catch(e){connectionFailureSince||=Date.now();if(Date.now()-lastPairError>10000){lastPairError=Date.now();toast('데이터를 보내지 못했어요. 다시 연결 중이에요.');}}finally{pairSending=false;}
+},1000);
+RoomClient.start();
+
+render();if(!Profile.get())editProfile();else startSocial();requestAnimationFrame(frame);
+
+// ---------- 本机个人资料 ----------
+var profileAvatar;
+function editProfile(){
+  const p=Profile.get();profileAvatar=p?.avatar||Profile.avatars[0];
+  openSheet(`<h2>${p?'내 프로필':'먼저 당신을 알려 주세요'}</h2><p>한 번 설정하면 이 휴대폰이 기억해요. 산책을 함께할 친구에게 닉네임과 프로필 이미지가 보여요.</p><label for="profile-name">닉네임</label><input id="profile-name" class="input" maxlength="20" autocomplete="nickname" placeholder="내 닉네임" value="${esc(p?.name||'')}"><p>프로필 이미지 선택</p><div class="avatar-options">${Profile.avatars.map(a=>`<button class="avatar-option ${a===profileAvatar?'chosen':''}" data-action="choose-avatar" data-avatar="${a}" aria-label="프로필 이미지 선택 ${a}" aria-pressed="${a===profileAvatar}">${a}</button>`).join('')}</div>${primary(p?'프로필 저장':'저장하고 시작하기','save-profile')}${p?'<button class="secondary" data-action="close-sheet">취소</button>':''}`,{locked:!p});
+}
+async function saveProfile(){
+  try{const p=Profile.save($('profile-name').value,profileAvatar);closeSheet();render();startSocial();if(paired())try{await RoomClient.send('profile',{name:p.name,avatar:p.avatar});}catch{toast('프로필을 이 기기에 저장했어요. 연결이 복구되면 다시 저장해 동기화해 주세요.');}}catch(e){toast(e.message);}
+}
+function syncRoomFriend(room){
+  const me=RoomClient.snapshot().session?.personId,peer=room.people.find(p=>p.id!==me);if(!peer)return;
+  const id='person-'+(peer.profileId||peer.id);let index=friends.findIndex(f=>f.id===id);
+  if(index<0){index=friends.length;friends.push({id,name:peer.name,avatar:peer.avatar||'🌿',color:'',real:true});journals[id]=[];}
+  else{friends[index].name=peer.name;friends[index].avatar=peer.avatar||'🌿';}
+  RoomClient.setFriend(index);return index;
+}
+
+// ---------- 초대 링크添加好友 ----------
+var pendingFriendInvite,friendInviteURL,socialRefreshing=false,socialStarted=false;
+function installFriend(p){
+  const id='person-'+p.id;let index=friends.findIndex(f=>f.id===id);
+  if(index<0){index=friends.length;friends.push({id,name:p.name,avatar:p.avatar,color:'',real:true});journals[id]=[];}else{friends[index].name=p.name;friends[index].avatar=p.avatar;}
+  return index;
+}
+async function refreshFriends(){
+  if(socialRefreshing||!Profile.get())return;socialRefreshing=true;
+  try{const before=JSON.stringify(friends);const result=await Social.list();result.friends.forEach(installFriend);if(state.page==='home'&&JSON.stringify(friends)!==before)render();}
+  catch(e){if(!socialStarted)toast('친구 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.');}
+  finally{socialRefreshing=false;}
+}
+async function startSocial(){
+  try{await Social.sync();await refreshFriends();socialStarted=true;
+    const code=new URL(location.href).searchParams.get('invite');
+    if(code&&pendingFriendInvite!==code){pendingFriendInvite=code;await showIncomingInvite(code);}
+  }catch(e){toast('프로필은 이 기기에 저장됐어요. 지금은 친구 서비스에 연결할 수 없어요.');}
+}
+async function showFriendInvite(){
+  if(!Profile.get()){editProfile();return;}
+  openSheet('<h2>친구 추가</h2><p>초대 링크를 만드는 중…</p>');
+  try{const invitation=await Social.invite();const url=new URL(location.href);url.search='';url.hash='';url.searchParams.set('invite',invitation.code);friendInviteURL=url.toString();
+    openSheet(`<h2>함께 걸을 친구 초대하기</h2><p>친구에게 링크를 보내 주세요. 수락하면 서로의 친구 목록에 추가돼요. 링크는 7일 동안 유효하며 한 명만 수락할 수 있어요.</p><label for="friend-invite-url">초대 링크</label><input class="input" id="friend-invite-url" readonly value="${esc(friendInviteURL)}">${primary('초대 링크 복사','copy-invite')}<p id="invite-copy-status" role="status"></p>`);
+  }catch(e){openSheet(`<h2>링크를 만들지 못했어요</h2><p>${esc(e.message)}</p>${primary('다시 시도','add-friend')}`);}
+}
+async function copyFriendInvite(){
+  try{await navigator.clipboard.writeText(friendInviteURL);$('invite-copy-status').textContent='복사했어요. 친구에게 보내 주세요.';}
+  catch{const input=$('friend-invite-url');input.focus();input.select();$('invite-copy-status').textContent='위의 링크 전체를 길게 눌러 복사해 주세요.';}
+}
+async function showIncomingInvite(code){
+  try{const data=await Social.preview(code);openSheet(`<h2>${esc(data.inviter.name)}님이 친구로 초대했어요</h2><div class="invite-person"><span class="avatar avatar-symbol">${esc(data.inviter.avatar)}</span><strong>${esc(data.inviter.name)}</strong></div><p>수락하면 서로의 친구 목록에 추가돼요. 함께 만든 섬을 보고 산책에 초대할 수 있어요.</p>${primary('초대 수락','accept-friend')}<button class="secondary" data-action="dismiss-invite">나중에 하기</button>`,{locked:true});}
+  catch(e){openSheet(`<h2>초대를 열 수 없어요</h2><p>${esc(e.message)}</p>${primary('홈으로 돌아가기','dismiss-invite')}`);}
+}
+async function acceptFriendInvite(){
+  const button=document.querySelector('[data-action="accept-friend"]');if(button)button.disabled=true;
+  try{const result=await Social.accept(pendingFriendInvite);const index=installFriend(result.friend);dismissFriendInvite();chooseFriend(index);go('home');toast('친구로 추가했어요: '+result.friend.name+'，이제 함께 산책할 수 있어요.');await refreshFriends();}
+  catch(e){toast(e.message);if(button)button.disabled=false;}
+}
+function dismissFriendInvite(){pendingFriendInvite=null;const url=new URL(location.href);url.searchParams.delete('invite');history.replaceState(null,'',url);closeSheet();}
+setInterval(()=>{if(!document.hidden)refreshFriends();},5000);
+
+// 房间心跳每秒发生，但只有可见内容变动时才更新页面，避免手指滑动中被重建。
+function refreshLobby(room){
+  const content=document.querySelector('.prepare-content');
+  const key=JSON.stringify({code:room.code,status:room.status,people:room.people.map(p=>({id:p.id,name:p.name,avatar:p.avatar,ready:p.ready,online:p.online}))});
+  if(content?.dataset.roomKey===key)return;
+  render();const next=document.querySelector('.prepare-content');if(next)next.dataset.roomKey=key;
+}
+
+function mapOptions(walk){return {time:state.page==='replay'?state.replay.progress*walk.duration:Infinity,walking:state.page==='walk'&&!state.paused,selectedMemory:state.playingMemory>=0?state.playingMemory:state.selectedMemory,fix:state.page==='walk'?GPS.snapshot().fix:null,onMemory:index=>{if(['detail','replay'].includes(state.page))openMemory(index);}};}

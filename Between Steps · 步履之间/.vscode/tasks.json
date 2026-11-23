@@ -1,0 +1,1 @@
+{"version":"2.0.0","tasks":[{"label":"동행 산책 미리보기 실행","type":"process","command":"node","args":["server.cjs"],"options":{"cwd":"${workspaceFolder}"},"presentation":{"reveal":"always","panel":"dedicated"},"problemMatcher":[]}]}

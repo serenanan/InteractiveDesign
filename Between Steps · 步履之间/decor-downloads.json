@@ -1,0 +1,47 @@
+[
+  {
+    "name": "imgOurShoreConchAsset",
+    "url": "https://www.figma.com/api/mcp/asset/1b420934-c6e1-49ec-84d5-9fe417fc9c61.png",
+    "file": "imgOurShoreConchAsset.png"
+  },
+  {
+    "name": "imgWhiteScallop",
+    "url": "https://www.figma.com/api/mcp/asset/1d132052-181d-4f5e-adf7-3a0291ec1e8d.svg",
+    "file": "imgWhiteScallop.svg"
+  },
+  {
+    "name": "imgConchShell",
+    "url": "https://www.figma.com/api/mcp/asset/0bbd0c53-d37c-4083-8485-b458cb9c58a5.svg",
+    "file": "imgConchShell.svg"
+  },
+  {
+    "name": "imgLavenderStarfish",
+    "url": "https://www.figma.com/api/mcp/asset/fd1eed4d-df92-4e7c-8bf9-22dee2a4b1d8.svg",
+    "file": "imgLavenderStarfish.svg"
+  },
+  {
+    "name": "imgLavenderRocks",
+    "url": "https://www.figma.com/api/mcp/asset/e2d128c9-c155-493f-b198-433ffa01673c.svg",
+    "file": "imgLavenderRocks.svg"
+  },
+  {
+    "name": "imgSeaGlass",
+    "url": "https://www.figma.com/api/mcp/asset/e9268550-a9b4-45d2-ae41-5d52a20cb162.svg",
+    "file": "imgSeaGlass.svg"
+  },
+  {
+    "name": "imgGrassTufts",
+    "url": "https://www.figma.com/api/mcp/asset/e8a556d8-d220-4e6a-bed2-d309b4a82cd9.svg",
+    "file": "imgGrassTufts.svg"
+  },
+  {
+    "name": "imgRearPalm",
+    "url": "https://www.figma.com/api/mcp/asset/0cd25f89-a038-4386-9160-6047bdb93f2e.svg",
+    "file": "imgRearPalm.svg"
+  },
+  {
+    "name": "imgFrontPalm",
+    "url": "https://www.figma.com/api/mcp/asset/9faf8bee-3def-4a4f-987e-273ba03e5269.svg",
+    "file": "imgFrontPalm.svg"
+  }
+]
