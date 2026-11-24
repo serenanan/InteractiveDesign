@@ -206,3 +206,5 @@ const Terrain = (() => {
   function worldPoint(p,points){const view=camera(points);return {x:(p.x-196.5)/view.scale+view.cx,y:(p.y-150)/view.scale+view.cy};}
   return {camera,canvasPoint,pixelPoint,screenPoint,worldPoint,route,at,hull,outline,draw,inside,edgeDistance,placements,setDecorations,clipPlane};
 })();
+
+if(typeof module!=='undefined')module.exports=Terrain;

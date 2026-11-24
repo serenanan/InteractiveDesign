@@ -130,7 +130,7 @@ function render(){
     if(!replaying){
       if(w.memories.length)html+=`<button class="sound-library-button" data-action="sound-list">소리 목록 · ${w.memories.length}개</button>`;
       const m=w.memories[state.selectedMemory]||null;
-      if(m)html+=`<div class="player"><button class="round-play" data-action="${m?'play-memory':'sound-list'}" data-index="${state.selectedMemory}" aria-label="소리 재생">${state.playingMemory>=0?'Ⅱ':'▶'}</button><div class="player-title">${m?esc(m.name):'아직 담긴 소리가 없어요'}</div><div class="player-meta">${m?`${m.url?'소리의 추억':'소리 조각'} · ${clock(m.duration)}`:'다음 산책에서는 곁의 소리를 담아 보세요'}</div><div class="track"><i id="sound-progress"></i></div><button class="sound-list-link" data-action="close-sound" aria-label="플레이어 접기" style="position:absolute;right:10px;top:10px;min-height:44px;font-size:12px;color:#7d857f">접기</button><button class="sound-name-button" data-action="rename-sound" data-index="${state.selectedMemory}">이름 짓기</button></div>`;
+      if(m)html+=`<div class="player"><button class="round-play" data-action="${m?'play-memory':'sound-list'}" data-index="${state.selectedMemory}" aria-label="소리 재생">${state.playingMemory>=0?'Ⅱ':'▶'}</button><div class="player-title">${m?esc(m.name):'아직 담긴 소리가 없어요'}</div><div class="player-meta">${m?`${m.url||w.archiveId?'소리의 추억':'소리 조각'} · ${clock(m.duration)}`:'다음 산책에서는 곁의 소리를 담아 보세요'}</div><div class="track"><i id="sound-progress"></i></div><button class="sound-list-link" data-action="close-sound" aria-label="플레이어 접기" style="position:absolute;right:10px;top:10px;min-height:44px;font-size:12px;color:#7d857f">접기</button><button class="sound-name-button" data-action="rename-sound" data-index="${state.selectedMemory}">이름 짓기</button></div>`;
       html+=primary('이 산책 다시 걷기','replay','bottom-cta');
     }else{html+=`<div class="player replay-panel"><div class="replay-heading"><strong id="replay-title">${esc(w.memories[state.replay.memoryIndex]?.name||'이 길 다시 걷기')}</strong><span id="replay-status">${state.replay.playing?'재생 중':'일시 정지됨'}</span></div><input id="timeline" type="range" min="0" max="1000" value="${state.replay.progress*1000}" aria-label="재생 진행 상황"><div class="timeline-labels"><span id="replay-time">${clock(state.replay.progress*w.duration)}</span><span>${clock(w.duration)}</span></div><div class="replay-controls"><button class="round-play" data-action="toggle-replay" aria-label="재생 일시 정지 또는 계속하기" id="toggle-replay">${state.replay.playing?'Ⅱ':'▶'}</button><div class="speeds">${[1,2,4].map(n=>`<button data-action="speed" data-speed="${n}" class="${state.replay.speed===n?'active':''}" aria-pressed="${state.replay.speed===n}">${n}×</button>`).join('')}</div></div></div>`;}
   }
@@ -340,7 +340,7 @@ document.addEventListener('click',event=>{
   if(a==='home'){go('home');return;}
   if(a==='overview'){go('overview');return;}
   if(a==='select-island'){if(!currentList()[index])return;state.selected=index;selectedIslandByFriend[currentFriend().id]=index;render();return;}
-  if(a==='detail'){resumeReplay=false;go('detail');return;}
+  if(a==='detail'){resumeReplay=false;const w=currentWalk();if(w?.archiveId&&!w.remoteLoaded){b.disabled=true;loadArchivedWalk(w).then(()=>go('detail')).catch(e=>{b.disabled=false;toast(e.message);});}else go('detail');return;}
   if(a==='prepare'){state.ready=false;go('prepare');return;}
   if(['create-room','join-room','leave-room','pair-ready','pair-start','pair-resume'].includes(a)){pairAction(a);return;}
   if(a==='enable-gps'){gpsMode='real';GPS.start();return;}
@@ -498,9 +498,9 @@ RoomClient.onChange(room=>{
     if(state.paused){state.paused=false;MotionSensor.resume();GPS.ensure();if(!pendingSoundName&&!openingMic&&recorder?.state!=='recording')closeSheet();}
   }else if(room.status==='paused'){state.paused=true;MotionSensor.pause();if(changed)GPS.stop();if(changed)showPairPause();}
   else if(room.status==='finished'){
-    MotionSensor.stop();GPS.stop();w.name=room.name;w.geometry=Terrain.outline(1,w.seed,Geo.route(w.track));
+    MotionSensor.stop();GPS.stop();w.name=room.name;if(room.archiveId){w.archiveId=room.archiveId;w.id='archive-'+room.archiveId;w.remoteLoaded=true;}w.geometry=Terrain.outline(1,w.seed,Geo.route(w.track));
     const ownerId=w.friendId||currentFriend().id,list=journals[ownerId]??=[];if(!list.some(x=>x.id===w.id))list.push(w);chooseFriend(friends.findIndex(f=>f.id===ownerId));state.selected=list.findIndex(x=>x.id===w.id);selectedIslandByFriend[ownerId]=state.selected;state.walk=null;closeSheet();
-    RoomClient.leave().catch(()=>{});go('detail');toast('함께 만든 섬을 저장했어요. 그때의 소리를 다시 들어보세요.');
+    RoomClient.leave().catch(()=>{});go('detail');toast(w.archiveId?'산책과 소리를 서버에 저장했어요.':'현재 페이지에 저장했어요.');
   }
   pairApplying=false;
 });
@@ -535,12 +535,14 @@ async function uploadMemory(m){
   finally{uploading--;if(state.paused&&state.page==='walk')showPairPause();}
 }
 async function renameSharedMemory(m){
+  const w=currentWalk();if(w.archiveId){await ArchiveClient.rename(w.archiveId,m.id,m.name);return;}
   const credentials=currentWalk().roomCredentials;
   const response=await fetch(`/api/rooms/${credentials.code}/rename-memory`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+credentials.token},body:JSON.stringify({id:m.id,name:m.name})});
   if(!response.ok)throw new Error('이름을 동기화하지 못했어요. 방이 만료됐을 수 있어요');
 }
 async function sharedAudio(m){
   if(m.url||!m.id)return;
+  const w=currentWalk();if(w.archiveId){m.url=URL.createObjectURL(await ArchiveClient.audio(w.archiveId,m.id));return;}
   const {session}=RoomClient.snapshot();const credentials=state.walk?.roomCredentials||currentWalk()?.roomCredentials||session;
   if(!credentials)throw new Error('방 접근 정보가 없어요. 원래 페이지에서 들어 주세요');
   const response=await fetch(`/api/rooms/${credentials.code}/audio/${m.id}`,{headers:{Authorization:'Bearer '+credentials.token}});if(!response.ok)throw new Error('녹음이 만료됐거나 지금 불러올 수 없어요');m.url=URL.createObjectURL(await response.blob());
@@ -588,10 +590,10 @@ async function refreshFriends(){
   finally{socialRefreshing=false;}
 }
 async function startSocial(){
-  try{await Social.sync();await refreshFriends();socialStarted=true;
+  try{await Social.sync();await refreshFriends();await refreshArchivedWalks();socialStarted=true;
     const code=new URL(location.href).searchParams.get('invite');
     if(code&&pendingFriendInvite!==code){pendingFriendInvite=code;await showIncomingInvite(code);}
-  }catch(e){toast('프로필은 이 기기에 저장됐어요. 지금은 친구 서비스에 연결할 수 없어요.');}
+  }catch(e){toast(e.name==='AbortError'?'서버가 시작되는 중이거나 응답이 늦어요. 잠시 후 친구 추가를 다시 눌러 주세요.':(e.message||'친구 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.'));}
 }
 async function showFriendInvite(){
   if(!Profile.get()){editProfile();return;}
@@ -625,3 +627,18 @@ function refreshLobby(room){
 }
 
 function mapOptions(walk){return {time:state.page==='replay'?state.replay.progress*walk.duration:Infinity,walking:state.page==='walk'&&!state.paused,selectedMemory:state.playingMemory>=0?state.playingMemory:state.selectedMemory,fix:state.page==='walk'?GPS.snapshot().fix:null,onMemory:index=>{if(['detail','replay'].includes(state.page))openMemory(index);}};}
+
+// ---------- 저장된 두 사람의 산책 ----------
+var archivesRefreshing=false;
+async function refreshArchivedWalks(){
+  if(archivesRefreshing||!Profile.get())return;archivesRefreshing=true;
+  try{const result=await ArchiveClient.list();let changed=false;
+    for(const record of result.walks){const peer=record.members.find(p=>p.id!==Social.id());if(!peer)continue;const index=installFriend(peer),friendId=friends[index].id,list=journals[friendId];const existing=list.find(w=>w.id===record.id);
+      if(!existing){list.push({...record,friendId});changed=true;}
+      else if(existing.name!==record.name||JSON.stringify(existing.memories.map(m=>m.name))!==JSON.stringify(record.memories.map(m=>m.name))){existing.name=record.name;for(const m of existing.memories){const saved=record.memories.find(x=>x.id===m.id);if(saved)m.name=saved.name;}changed=true;}
+    }
+    if(changed&&['home','overview'].includes(state.page))render();
+  }catch(e){if(!socialStarted)toast(e.message);}finally{archivesRefreshing=false;}
+}
+async function loadArchivedWalk(w){const saved=await ArchiveClient.get(w.archiveId);Object.assign(w,saved,{remoteLoaded:true});return w;}
+setInterval(()=>{if(!document.hidden)refreshArchivedWalks();},60000);

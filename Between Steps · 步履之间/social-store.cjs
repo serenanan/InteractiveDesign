@@ -12,6 +12,7 @@ function createSocialStore(file){
  function who(token){if(typeof token!=='string'||!token)fail(401,'먼저 내 프로필을 설정해 주세요');const p=Object.values(state.people).find(p=>p.hash===hash(token));if(!p)fail(401,'기기 접근 정보가 만료됐어요. 프로필을 다시 열어 주세요');return p;}
  function profile(p,b){const name=typeof b.name==='string'?b.name.trim().slice(0,20):'';if(!name)fail(400,'먼저 닉네임을 입력해 주세요');p.name=name;p.avatar=avatars.includes(b.avatar)?b.avatar:'🌿';}
  return {
+  identify:token=>transact(()=>publicProfile(who(token))),
   register:b=>transact(()=>{if(Object.keys(state.people).length>=1000)fail(503,'참여 가능 인원이 가득 찼어요');const token=random(),p={id:crypto.randomUUID(),hash:hash(token)};profile(p,b);state.people[p.id]=p;return {token,profile:publicProfile(p)};}),
   update:(token,b)=>transact(()=>{const p=who(token);profile(p,b);return {profile:publicProfile(p)};}),
   list:token=>transact(()=>{const p=who(token);return {profile:publicProfile(p),friends:state.edges.filter(e=>e.includes(p.id)).map(e=>publicProfile(state.people[e.find(id=>id!==p.id)]))};}),

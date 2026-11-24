@@ -5,7 +5,7 @@ const RoomClient=(()=>{
   const save=()=>{try{if(session)sessionStorage.setItem('between-steps-room',JSON.stringify(session));else sessionStorage.removeItem('between-steps-room');}catch{}};
   async function request(path,method='GET',data){
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);
-    try{const response=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.token}:{})},body:data===undefined?undefined:JSON.stringify(data),signal:controller.signal,cache:'no-store'});const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error||'연결하지 못했어요'),{status:response.status});return result;}
+    try{const response=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json',...(Social.token()?{'X-Profile-Token':Social.token()}:{}),...(session?{Authorization:'Bearer '+session.token}:{})},body:data===undefined?undefined:JSON.stringify(data),signal:controller.signal,cache:'no-store'});if(!(response.headers.get('content-type')||'').includes('application/json'))throw Object.assign(new Error('이 주소에는 동행 서버가 연결되지 않았어요. 전체 서비스 링크로 열어 주세요.'),{status:response.status||503});const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error||'연결하지 못했어요'),{status:response.status});return result;}
     catch(e){if(e instanceof SyntaxError)throw new Error('함께 걷기 서버가 실행 중이 아니에요. Node 서버를 실행해 주세요');throw e;}
     finally{clearTimeout(timeout);}
   }

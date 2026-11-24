@@ -26,7 +26,7 @@ test('산책 소유 친구에게 섬 저장',()=>{
  vm.runInContext(block('function saveWalk(){','function fireworksLayout('),c);c.saveWalk();assert.equal(c.journals.a.at(-1).id,'new-island');assert.equal(c.journals.b.length,1);assert.equal(c.state.friend,0);assert.equal(c.state.page,'detail');
 });
 test('방 상태가 바뀔 때만 화면 갱신',()=>{
- let renders=0;const content={dataset:{}};const ctx={document:{querySelector:()=>content},render:()=>renders++};vm.createContext(ctx);vm.runInContext(source.slice(source.indexOf('function refreshLobby(room){')),ctx);
+ let renders=0;const content={dataset:{}};const ctx={document:{querySelector:()=>content},render:()=>renders++};vm.createContext(ctx);vm.runInContext(block('function refreshLobby(room){','function mapOptions('),ctx);
  const room={code:'ABC123',status:'lobby',people:[{id:'a',name:'아청',avatar:'🌙',ready:false,online:true,lastSeen:0}]};
  ctx.refreshLobby(room);assert.equal(renders,1);
  for(let i=0;i<20;i++){room.people[0].lastSeen=i;ctx.refreshLobby(room);}assert.equal(renders,1);
