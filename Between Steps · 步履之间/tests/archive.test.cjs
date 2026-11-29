@@ -20,5 +20,9 @@ test('산책 저장 후 방이 지워져도 두 참여자만 경로와 녹음을
  const {createArchiveStore}=require('../archive-store.cjs'),{createSocialStore}=require('../social-store.cjs');
  const reloaded=createArchiveStore(path.join(dir,'walks')),person=await createSocialStore(path.join(dir,'friends.json')).identify(a.token);
  assert.equal(person.id,a.profile.id);assert.equal((await reloaded.get(id,person.id)).memories[0].name,'수정한 이름');assert.equal((await reloaded.audio(id,memory.id,person.id)).bytes.toString(),'persistent-audio');
+ assert.equal((await api(`archives/${id}/delete/${memory.id}`,{},c.token)).status,403);
+ assert.equal((await api(`archives/${id}/delete/${memory.id}`,{},b.token)).status,200);
+ assert.equal((await reloaded.get(id,person.id)).memories.length,0);
+ assert.equal((await api(`archives/${id}/audio/${memory.id}`,undefined,a.token)).status,404);
  assert.equal((await api(root,undefined,host.token)).status,404);
 });

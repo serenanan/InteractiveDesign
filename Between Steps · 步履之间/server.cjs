@@ -29,8 +29,9 @@ async function api(req,res,url){
   if(url.pathname.startsWith('/api/archives')){
     const user=await social.identify((req.headers.authorization||'').replace(/^Bearer /,''));
     if(url.pathname==='/api/archives'&&req.method==='GET'){send(res,200,{walks:await archives.list(user.id)});return;}
-    const m=url.pathname.match(/^\/api\/archives\/([a-f0-9-]{36})(?:\/(audio|rename)\/([a-f0-9]{16}))?$/);if(!m)fail(404,'저장된 산책을 찾을 수 없어요');
+    const m=url.pathname.match(/^\/api\/archives\/([a-f0-9-]{36})(?:\/(audio|rename|delete)\/([a-f0-9]{16}))?$/);if(!m)fail(404,'저장된 산책을 찾을 수 없어요');
     if(m[2]==='audio'&&req.method==='GET'){const a=await archives.audio(m[1],m[3],user.id);res.writeHead(200,{'Content-Type':a.type,'Cache-Control':'private, max-age=3600','X-Content-Type-Options':'nosniff'});res.end(a.bytes);return;}
+    if(m[2]==='delete'&&req.method==='POST'){send(res,200,await archives.remove(m[1],m[3],user.id));return;}
     if(m[2]==='rename'&&req.method==='POST'){const b=await body(req);send(res,200,await archives.rename(m[1],m[3],b.name,user.id));return;}
     if(!m[2]&&req.method==='GET'){send(res,200,await archives.get(m[1],user.id));return;}fail(405,'지원하지 않는 요청이에요');
   }
@@ -96,13 +97,15 @@ async function api(req,res,url){
     if(!['walking','paused'].includes(r.status))fail(409,'산책이 종료됐어요');p.recording=!!b.active;
   }else if(action==='memory'){
     if(!['walking','paused'].includes(r.status))fail(409,'산책이 종료되어 녹음을 추가할 수 없어요');if(r.memories.length>=50)fail(409,'한 번의 산책에 최대 50개의 소리를 담을 수 있어요');
-    if(!Number.isFinite(b.duration)||b.duration<=0||b.duration>35)fail(400,'녹음 길이가 올바르지 않아요');
+    if(!Number.isFinite(b.duration)||b.duration<=0||b.duration>60.01)fail(400,'녹음 길이가 올바르지 않아요');
     const id=token().slice(0,16),type=clean(b.type,80);
     if(!/^audio\/(webm|mp4|ogg|mpeg|wav)(;.*)?$/.test(type))fail(400,'지원하지 않는 녹음 형식이에요');
     if(typeof b.data!=='string'||!b.data.length||b.data.length>MAX_BODY-1000||!/^[A-Za-z0-9+/]*={0,2}$/.test(b.data))fail(400,'녹음 데이터가 올바르지 않아요');
     const bytes=Buffer.from(b.data,'base64');r.audio.set(id,{bytes,type});
     const index=Math.max(0,Math.min(r.track.length-1,Number.isInteger(b.trackIndex)?b.trackIndex:0));
     p.recording=false;r.memories.push({id,ownerId:p.id,name:clean(b.name)||'지금의 소리',duration:b.duration,trackIndex:index,location:r.track[index]||null,elapsed:Number.isFinite(b.elapsed)?Math.max(0,Math.min(duration(r),b.elapsed)):duration(r)});
+  }else if(action==='delete-memory'){
+    if(r.saving)fail(409,'산책을 저장하는 중이에요');const m=r.memories.find(m=>m.id===b.id);if(!m)fail(404,'녹음을 찾을 수 없어요');r.memories=r.memories.filter(m=>m.id!==b.id);r.audio.delete(b.id);
   }else if(action==='rename-memory'){
     const m=r.memories.find(m=>m.id===b.id);if(!m)fail(404,'녹음을 찾을 수 없어요');m.name=clean(b.name)||m.name;
   }else if(action==='finish'){
@@ -131,7 +134,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(!['GET','HEAD'].includes(req.method))fail(405,'지원하지 않는 요청이에요');
     const pathname=decodeURIComponent(url.pathname),relative=pathname==='/'?'index.html':pathname.replace(/^\//,'');
-    if(relative.split('/').some(x=>x.startsWith('.'))||!['index.html','app.js','terrain.js','fireworks.js','motion.js','geo.js','gps.js','profile.js','social.js','street-map.js','archive-client.js','room.js','style.css','assets.js'].includes(relative)&&!relative.startsWith('assets/'))fail(404,'파일을 찾을 수 없어요');
+    if(relative.split('/').some(x=>x.startsWith('.'))||!['index.html','app.js','terrain.js','fireworks.js','motion.js','geo.js','gps.js','profile.js','social.js','street-map.js','archive-client.js','voice-buffer.js','voice-memory.js','voice-worklet.js','room.js','style.css','assets.js'].includes(relative)&&!relative.startsWith('assets/'))fail(404,'파일을 찾을 수 없어요');
     const file=path.resolve(ROOT,relative);if(!file.startsWith(ROOT+path.sep))fail(404,'파일을 찾을 수 없어요');
     const data=await fs.readFile(file);res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(req.method==='HEAD'?undefined:data);
   }catch(error){send(res,error.status||(error.code==='ENOENT'?404:500),{error:error.status?error.message:error.code==='ENOENT'?'파일을 찾을 수 없어요':'지금은 서비스를 이용할 수 없어요'});}

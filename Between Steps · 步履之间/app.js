@@ -34,7 +34,7 @@ let stepMode='demo';
 const motionLabels={idle:'아직 꺼져 있어요',waiting:'센서 응답을 기다리는 중…',ready:'걸음 감지 준비 완료',insecure:'HTTPS로 열어 주세요',unsupported:'지원하지 않는 브라우저예요',denied:'동작 접근 권한이 필요해요', 'no-data':'센서 응답이 없어요. 휴대폰 설정을 확인해 주세요',interrupted:'백그라운드로 전환되어 일시 정지했어요'};
 function motionStatus(){return motionLabels[MotionSensor.snapshot().status]||'아직 꺼져 있어요';}
 function sensorSheet(){openSheet(`<h2>발걸음으로 만드는 물결</h2><p>두 사람의 발걸음이 섬 위에서 물결이 돼요.</p><p id="motion-status" role="status">${motionStatus()}</p><p>휴대폰에서 HTTPS로 열고 화면을 켜 두세요. 자연스럽게 몇 걸음 걸어 확인해 주세요. 휴대폰을 흔들면 걸음이 잘못 감지될 수 있어요.</p>${primary('걸음 감지 허용','enable-motion')}<button class="secondary" data-action="demo-motion">체험 모드 사용</button>`);}
-function pauseWalking(reason='동행자가 산책을 잠시 멈췄어요'){state.paused=true;MotionSensor.pause();GPS.stop();if(paired()&&!pairApplying&&RoomClient.snapshot().room?.status==='walking')RoomClient.send('pause',{reason}).catch(()=>{});}
+function pauseWalking(reason='동행자가 산책을 잠시 멈췄어요'){VoiceMemory.stop('산책 일시 정지 · 음성 기록도 멈췄어요');state.paused=true;MotionSensor.pause();GPS.stop();if(paired()&&!pairApplying&&RoomClient.snapshot().room?.status==='walking')RoomClient.send('pause',{reason}).catch(()=>{});}
 function resumeWalking(){if(state.walk?.paired){showPairPause();return;}state.paused=false;if(state.walk?.motionMode==='real')MotionSensor.resume();if(state.walk?.gpsMode==='real'){state.walk.segmentStart=true;GPS.start();}}
 // 存下步频快照，回放使用散步时的节奏，而不是再生成随机脚步。
 function waveSteps(walk){
@@ -120,7 +120,7 @@ function render(){
   }
   if(state.page==='prepare')html=prepareMarkup();
   if(state.page==='walk'){
-    html=nav('함께 걷는 중',state.walk.paired?`${f.name}와 함께 · 함께 걷는 중`:state.walk.motionMode==='real'?'발걸음을 따라':`${f.name}와 함께 · 체험 모드`,'pause')+`<div class="stats"><div><strong id="walk-time">${clock(state.walk.duration)}</strong><small>산책 시간</small></div><div><strong id="walk-distance">${state.walk.distance.toFixed(2)}</strong><small>${state.walk.gpsMode==='real'?'km · GPS 추정':'km · 체험'}</small></div><div><strong id="walk-steps">${state.walk.motionMode==='real'?state.walk.steps:Math.floor(state.walk.progress*3600)}</strong><small>${state.walk.paired?'함께 걸은 수 · 추정':state.walk.motionMode==='real'?'내 걸음 수 · 추정':'함께 걸은 수 · 체험'}</small></div></div><div class="walk-tabs">${tabs()}</div><div class="world walk-world"><canvas id="terrain" aria-label="산책하며 자라는 섬"></canvas></div><p class="world-hint" id="step-hint">${state.walk.motionMode==='real'?'발걸음을 기다려요':'발걸음이 만나 섬이 자라고 있어요'} · ${state.walk.memories.length} 개의 소리</p><button class="primary record-cta" data-action="record">${img(asset('238-1762','img2'))}지금의 소리 담기</button><div id="pair-extra" class="pair-extra"></div><div class="walk-actions"><button data-action="pause">일시 정지</button><button data-action="finish">산책 마치기</button></div>`;
+    html=nav('함께 걷는 중',state.walk.paired?`${f.name}와 함께 · 함께 걷는 중`:state.walk.motionMode==='real'?'발걸음을 따라':`${f.name}와 함께 · 체험 모드`,'pause')+`<div class="stats"><div><strong id="walk-time">${clock(state.walk.duration)}</strong><small>산책 시간</small></div><div><strong id="walk-distance">${state.walk.distance.toFixed(2)}</strong><small>${state.walk.gpsMode==='real'?'km · GPS 추정':'km · 체험'}</small></div><div><strong id="walk-steps">${state.walk.motionMode==='real'?state.walk.steps:Math.floor(state.walk.progress*3600)}</strong><small>${state.walk.paired?'함께 걸은 수 · 추정':state.walk.motionMode==='real'?'내 걸음 수 · 추정':'함께 걸은 수 · 체험'}</small></div></div><div class="walk-tabs">${tabs()}</div><div class="world walk-world"><canvas id="terrain" aria-label="산책하며 자라는 섬"></canvas></div><p class="world-hint" id="step-hint">${state.walk.motionMode==='real'?'발걸음을 기다려요':'발걸음이 만나 섬이 자라고 있어요'} · ${state.walk.memories.length} 개의 소리</p><button class="primary record-cta" data-action="record">${img(asset('238-1762','img2'))}지금의 소리 담기</button>${voiceMarkup()}<div id="pair-extra" class="pair-extra"></div><div class="walk-actions"><button data-action="pause">일시 정지</button><button data-action="finish">산책 마치기</button></div>`;
   }
   if(state.page==='detail'||state.page==='replay'){
     const w=currentWalk(),replaying=state.page==='replay';
@@ -128,6 +128,7 @@ function render(){
     html+=`<div class="world"><canvas id="terrain" class="map-canvas" aria-label="산책 경로와 섬의 추억 재생"></canvas></div>`;
     html+=`<p class="world-hint">${replaying?'경로는 배속으로, 소리는 원래 속도로 재생해요':(w.memories.length?(state.view==='map'?'지도 위 소리 표시를 눌러 추억을 들어보세요.':'섬의 오브제를 눌러 그때의 소리를 들어보세요.'):'아직 이 섬에 담긴 소리가 없어요.')}</p>`;
     if(!replaying){
+      html+=`<p class="storage-note">${w.archiveId?'테스트 서버에 보관 중 · 서버 초기화 시 사라질 수 있어요':'현재 페이지에만 보관 · 새로고침하면 사라져요'}</p>`;
       if(w.memories.length)html+=`<button class="sound-library-button" data-action="sound-list">소리 목록 · ${w.memories.length}개</button>`;
       const m=w.memories[state.selectedMemory]||null;
       if(m)html+=`<div class="player"><button class="round-play" data-action="${m?'play-memory':'sound-list'}" data-index="${state.selectedMemory}" aria-label="소리 재생">${state.playingMemory>=0?'Ⅱ':'▶'}</button><div class="player-title">${m?esc(m.name):'아직 담긴 소리가 없어요'}</div><div class="player-meta">${m?`${m.url||w.archiveId?'소리의 추억':'소리 조각'} · ${clock(m.duration)}`:'다음 산책에서는 곁의 소리를 담아 보세요'}</div><div class="track"><i id="sound-progress"></i></div><button class="sound-list-link" data-action="close-sound" aria-label="플레이어 접기" style="position:absolute;right:10px;top:10px;min-height:44px;font-size:12px;color:#7d857f">접기</button><button class="sound-name-button" data-action="rename-sound" data-index="${state.selectedMemory}">이름 짓기</button></div>`;
@@ -136,6 +137,7 @@ function render(){
   }
   $('screen').innerHTML=shell(html,['walk','detail','replay'].includes(state.page));
   if(state.page==='prepare'){const page=document.querySelector('.page-prepare'),content=document.querySelector('.prepare-content');if(page)page.scrollTop=prepareScroll;if(content)content.scrollTop=contentScroll;}
+  if(state.page==='walk')updateVoiceUI();
   if(state.page==='home')setupCarousel();
   if(state.page==='overview'){drawThumbnails();setupSeaViewport();}
   // 点选/播放会更新界面，新画布在同一帧补画，避免短暂露出空白海面。
@@ -286,6 +288,7 @@ function playMemory(index,auto=false){
   if(['detail','replay'].includes(state.page))render();
 }
 async function beginRecording(){
+  VoiceMemory.stop('일반 녹음 사용 중 · 음성 기록 꺼짐');
   if(openingMic||recorder?.state==='recording')return;
   stopAudio();
   openSheet(`<h2>지금의 순간 담기</h2><p>지금 들리는 소리를 이 섬에 남겨 보세요.</p>${primary('마이크로 녹음하기','start-mic')}<button class="secondary" data-action="add-demo">소리 미리 듣기</button>`);
@@ -323,7 +326,7 @@ function finishSoundName(save){
   if(memory.pendingUpload)uploadMemory(memory);else if(memory.id&&save)renameSharedMemory(memory).catch(e=>toast(e.message));
   render();toast(save?'소리 이름을 저장했어요.':'기본 이름으로 저장했어요. 추억 보기에서 바꿀 수 있어요.');
 }
-function showSounds(){const w=currentWalk();openSheet(`<h2>길 위의 작은 메아리</h2><p>${w.memories.length} 개의 소리 · 다시 듣기와 이름 변경</p><div class="sound-list">${w.memories.map((m,i)=>`<div class="sound-row"><button data-action="sheet-play-memory" data-index="${i}">${esc(m.name)} · ${clock(m.duration)}</button><button data-action="rename-sound" data-index="${i}">이름 짓기</button></div>`).join('')||'<p>이번 산책에는 아직 녹음이 없어요.</p>'}</div>`);}
+function showSounds(){const w=currentWalk();openSheet(`<h2>길 위의 작은 메아리</h2><p>${w.memories.length} 개의 소리 · 다시 듣기 · 이름 변경 · 삭제</p><div class="sound-list">${w.memories.map((m,i)=>`<div class="sound-row"><button data-action="sheet-play-memory" data-index="${i}">${esc(m.name)} · ${clock(m.duration)}</button><button data-action="rename-sound" data-index="${i}">이름 짓기</button><button data-action="delete-sound" data-index="${i}" aria-label="${esc(m.name)} 삭제">삭제</button></div>`).join('')||'<p>이번 산책에는 아직 녹음이 없어요.</p>'}</div>`);}
 
 // 所有按钮集中在这里，方便初学者找到一个按钮会做什么。
 document.addEventListener('click',event=>{
@@ -353,6 +356,12 @@ document.addEventListener('click',event=>{
   if(a==='enable-motion'){b.disabled=true;MotionSensor.enable().then(ok=>{if(ok)stepMode='real';render();if($('sheet').open)sensorSheet();});return;}
   if(a==='demo-motion'){stepMode='demo';MotionSensor.stop();closeSheet();render();return;}
   if(a==='start'){if(state.ready)startWalk();return;}
+  if(a==='voice-options'){voiceOptions();return;}
+  if(a==='voice-enable'||a==='voice-manual-enable'){if(state.page!=='walk'||state.paused){toast('산책을 계속한 뒤 음성 기록을 켜 주세요');return;}closeSheet();VoiceMemory.start(a==='voice-enable');return;}
+  if(a==='voice-disable'){VoiceMemory.stop();closeSheet();return;}
+  if(a==='capture-past'){VoiceMemory.capture();return;}
+  if(a==='delete-sound'){confirmDeleteSound(index);return;}
+  if(a==='confirm-delete-sound'){deleteSound(index,b);return;}
   if(a==='record'){beginRecording();return;}
   if(a==='start-mic'){startMic();return;}
   if(a==='stop-record'){if(recorder?.state==='recording')recorder.stop();b.disabled=true;return;}
@@ -480,7 +489,7 @@ RoomClient.onChange(room=>{
   const roomFriendIndex=syncRoomFriend(room);
   if(room.status==='lobby'){if(state.page==='prepare')refreshLobby(room);return;}
   if(room.status==='discarded'){
-    MotionSensor.stop();GPS.stop();state.walk=null;closeSheet();RoomClient.leave().catch(()=>{});go('overview');toast('방을 만든 사람이 저장하지 않고 산책을 마쳤어요.');return;
+    VoiceMemory.stop();MotionSensor.stop();GPS.stop();state.walk=null;closeSheet();RoomClient.leave().catch(()=>{});go('overview');toast('방을 만든 사람이 저장하지 않고 산책을 마쳤어요.');return;
   }
   if(!state.walk||!state.walk.paired){
     if(Number.isInteger(roomFriendIndex))chooseFriend(roomFriendIndex);
@@ -492,6 +501,7 @@ RoomClient.onChange(room=>{
   const w=state.walk;w.roomCredentials={...RoomClient.snapshot().session};w.duration=room.duration;w.distance=room.distance/1000;w.track=room.track;w.stepFrames=room.frames;w.steps=room.people.reduce((sum,p)=>sum+p.steps,0);
   const old=new Map(w.memories.filter(m=>m.id).map(m=>[m.id,m]));
   w.memories=room.memories.map(m=>{let item=old.get(m.id);if(item){item.name=m.name;return item;}item={...m,url:null,position:0};rememberGPS(item,w,m.trackIndex);return item;}).concat(w.memories.filter(m=>m.pendingUpload));
+  if(room.status!=='walking')VoiceMemory.stop('산책이 멈춰 음성 기록을 종료했어요');
   const changed=lastPairStatus!==room.status;lastPairStatus=room.status;
   pairApplying=true;
   if(room.status==='walking'){
@@ -500,7 +510,7 @@ RoomClient.onChange(room=>{
   else if(room.status==='finished'){
     MotionSensor.stop();GPS.stop();w.name=room.name;if(room.archiveId){w.archiveId=room.archiveId;w.id='archive-'+room.archiveId;w.remoteLoaded=true;}w.geometry=Terrain.outline(1,w.seed,Geo.route(w.track));
     const ownerId=w.friendId||currentFriend().id,list=journals[ownerId]??=[];if(!list.some(x=>x.id===w.id))list.push(w);chooseFriend(friends.findIndex(f=>f.id===ownerId));state.selected=list.findIndex(x=>x.id===w.id);selectedIslandByFriend[ownerId]=state.selected;state.walk=null;closeSheet();
-    RoomClient.leave().catch(()=>{});go('detail');toast(w.archiveId?'산책과 소리를 서버에 저장했어요.':'현재 페이지에 저장했어요.');
+    RoomClient.leave().catch(()=>{});go('detail');toast(w.archiveId?'서버에 저장했어요. 테스트 서버 초기화 시 사라질 수 있어요.':'현재 페이지에 저장했어요.');
   }
   pairApplying=false;
 });
@@ -635,10 +645,27 @@ async function refreshArchivedWalks(){
   try{const result=await ArchiveClient.list();let changed=false;
     for(const record of result.walks){const peer=record.members.find(p=>p.id!==Social.id());if(!peer)continue;const index=installFriend(peer),friendId=friends[index].id,list=journals[friendId];const existing=list.find(w=>w.id===record.id);
       if(!existing){list.push({...record,friendId});changed=true;}
-      else if(existing.name!==record.name||JSON.stringify(existing.memories.map(m=>m.name))!==JSON.stringify(record.memories.map(m=>m.name))){existing.name=record.name;for(const m of existing.memories){const saved=record.memories.find(x=>x.id===m.id);if(saved)m.name=saved.name;}changed=true;}
+      else if(existing.name!==record.name||JSON.stringify(existing.memories.map(m=>[m.id,m.name]))!==JSON.stringify(record.memories.map(m=>[m.id,m.name]))){existing.name=record.name;for(const m of existing.memories.filter(m=>!record.memories.some(x=>x.id===m.id)))if(m.url)URL.revokeObjectURL(m.url);existing.memories=existing.memories.filter(m=>record.memories.some(x=>x.id===m.id));for(const m of existing.memories){const saved=record.memories.find(x=>x.id===m.id);if(saved)m.name=saved.name;}changed=true;}
     }
     if(changed&&['home','overview'].includes(state.page))render();
   }catch(e){if(!socialStarted)toast(e.message);}finally{archivesRefreshing=false;}
 }
 async function loadArchivedWalk(w){const saved=await ArchiveClient.get(w.archiveId);Object.assign(w,saved,{remoteLoaded:true});return w;}
 setInterval(()=>{if(!document.hidden)refreshArchivedWalks();},60000);
+
+// 최근 소리 저장: 대화는 로컬 순환 버퍼, 선택한 WAV만 기존 기록/동기화에 전달합니다.
+function voiceMarkup(){return `<section class="voice-panel" aria-label="최근 소리 기록"><div class="voice-heading"><strong>스텝아, 기억 압수!</strong><button data-action="voice-options">설정</button></div><p id="voice-status" role="status"></p><p id="voice-speech"></p><div class="voice-buttons"><button class="primary" data-action="capture-past" id="capture-past">기억 압수!</button><button class="secondary" data-action="voice-options" id="voice-toggle">음성 기록 켜기</button></div><small>선택한 소리만 저장 · 테스트 기록은 서버 초기화 시 사라질 수 있어요</small></section>`;}
+function updateVoiceUI(){const v=VoiceMemory.snapshot();if(!$('voice-status'))return;$('voice-status').textContent=v.status;$('voice-speech').textContent=v.speech;$('capture-past').disabled=!v.available||state.paused;$('voice-toggle').textContent=v.enabled?'음성 기록 끄기 / 설정':v.starting?'마이크 연결 중…':'음성 기록 켜기';}
+function voiceOptions(){const v=VoiceMemory.snapshot();openSheet(`<h2>방금 나눈 이야기를 담아요</h2><p>함께 있는 사람의 동의를 받고 켜 주세요. 마이크 소리는 기기에서 잠시 순환 기록하며, 선택하지 않은 소리는 자동으로 덮어써요. “스텝아, 기억 압수!” 또는 버튼으로 직전 최대 60초를 담아요.</p><p>음성 인식은 브라우저 업체의 온라인 서비스로 소리가 전송될 수 있어요. 인식이 안 되어도 수동 저장은 사용할 수 있어요.</p><p>일시 정지·화면 잠금·백그라운드에서는 멈추며, 돌아오면 다시 켜 주세요. 저장한 조각은 현재 페이지에 남고, 두 사람 산책은 저장 시 기존 서버에 보관해요. 무료 테스트 서버에서는 초기화될 수 있어요.</p>${primary(v.enabled?'음성 기록 끄기':'동의하고 음성 기록 켜기',v.enabled?'voice-disable':'voice-enable')}${v.enabled?'':'<button class="secondary" data-action="voice-manual-enable">음성 인식 없이 수동 저장만 켜기</button>'}<button class="secondary" data-action="close-sheet">나중에</button>`);}
+VoiceMemory.onChange(updateVoiceUI);
+VoiceMemory.onCapture(({blob,duration,lag,kind})=>{
+ const w=state.walk;if(state.page!=='walk'||state.paused||!w)return;
+ if(w.memories.length>=50){toast('한 번의 산책에는 최대 50개의 소리를 담을 수 있어요');return;}
+ const elapsed=Math.max(0,w.duration-lag);let index=-1;for(let i=0;i<w.track.length;i++){if(w.track[i].time<=Date.now()-lag*1000)index=i;}
+ const m={name:'방금의 추억 '+(w.memories.length+1),position:w.progress,elapsed,duration,url:URL.createObjectURL(blob),blob,pendingUpload:!!w.paired,captureKind:kind};rememberGPS(m,w,index<0?Math.max(0,w.track.length-1):index);w.memories.push(m);render();
+ let feedback=document.getElementById('memory-pocket');if(!feedback){feedback=document.createElement('div');feedback.id='memory-pocket';feedback.setAttribute('role','status');document.querySelector('.phone').append(feedback);}feedback.innerHTML='<span class="pocket-spark">✦</span><span class="pocket-container">◡</span><strong>방금 추억, 접수 완료!</strong><small>현재 페이지에 담았어요</small>';feedback.classList.remove('collect');void feedback.offsetWidth;feedback.classList.add('collect');
+ if(w.paired)uploadMemory(m);
+});
+setInterval(()=>{if(VoiceMemory.snapshot().enabled&&(state.page!=='walk'||state.paused))VoiceMemory.stop('산책이 멈춰 음성 기록도 멈췄어요');VoiceMemory.tick();},500);
+function confirmDeleteSound(index){const m=currentWalk()?.memories[index];if(!m)return;openSheet(`<h2>이 소리를 삭제할까요?</h2><p>${esc(m.name)} · 삭제하면 되돌릴 수 없어요. 함께 저장한 기록에서도 지워져요.</p><button class="primary" data-action="confirm-delete-sound" data-index="${index}">삭제</button><button class="secondary" data-action="sound-list">취소</button>`);}
+async function deleteSound(index,button){const w=currentWalk(),m=w?.memories[index];if(!m)return;button.disabled=true;try{if(w.archiveId)await ArchiveClient.remove(w.archiveId,m.id);else if(m.id&&w.roomCredentials){const c=w.roomCredentials;const r=await fetch(`/api/rooms/${c.code}/delete-memory`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.token},body:JSON.stringify({id:m.id})});if(!r.ok)throw new Error('서버에서 삭제하지 못했어요. 다시 시도해 주세요');}stopAudio();if(m.url)URL.revokeObjectURL(m.url);w.memories=w.memories.filter(x=>x!==m);state.selectedMemory=-1;closeSheet();render();showSounds();}catch(e){toast(e.message);button.disabled=false;}}

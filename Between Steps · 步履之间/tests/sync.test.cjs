@@ -59,3 +59,10 @@ test('서로의 프로필과 동행 신원 유지',async()=>{
  assert.deepEqual(room.people.map(p=>[p.id,p.name,p.avatar]),[[host.personId,'月月','🐚'],[guest.personId,'샤오린','🌿']]);
  assert.equal(room.hostId,host.personId);
 });
+test('60초 음성은 기존 방에 동기화되고 삭제하면 다시 받을 수 없음',async()=>{
+ const host=(await api('rooms',{name:'하나'})).data,root='rooms/'+host.room.code,guest=(await api(root+'/join',{name:'둘'})).data;
+ for(const p of [host,guest])await api(root+'/ready',{ready:true,gpsReady:true,motionReady:true},p.token);await api(root+'/start',{},host.token);
+ assert.equal((await api(root+'/memory',{duration:61,type:'audio/wav',data:'YQ=='},host.token)).status,400);
+ const {wav}=require('../voice-buffer.js'),bytes=Buffer.from(wav(new Float32Array(960000)));const saved=await api(root+'/memory',{name:'방금 추억',duration:60,type:'audio/wav',data:bytes.toString('base64'),elapsed:0},host.token);assert.equal(saved.status,200);const m=saved.data.memories[0];assert.equal(m.duration,60);
+ assert.equal((await api(root+'/delete-memory',{id:m.id},'wrong')).status,401);assert.equal((await api(root+'/delete-memory',{id:m.id},guest.token)).data.memories.length,0);assert.equal((await api(root+'/audio/'+m.id,undefined,host.token)).status,404);
+});

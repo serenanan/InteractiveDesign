@@ -33,6 +33,7 @@ function createArchiveStore(directory){
   },
   get:async(id,userId)=>{await queue;return read(id,userId);},
   audio:async(id,memoryId,userId)=>{await queue;const r=await read(id,userId),m=r.memories.find(m=>m.id===memoryId);if(!m)deny(404,'녹음을 찾을 수 없어요');return {type:m.audioType,bytes:await fs.readFile(path.join(folder(id),m.id+'.audio'))};},
+  remove:(id,memoryId,userId)=>serial(async()=>{const r=await read(id,userId),m=r.memories.find(m=>m.id===memoryId);if(!m)deny(404,'녹음을 찾을 수 없어요');r.memories=r.memories.filter(m=>m.id!==memoryId);await atomic(path.join(folder(id),'walk.json'),r);await atomic(path.join(folder(id),'summary.json'),summary(r));await fs.rm(path.join(folder(id),m.id+'.audio'),{force:true});return r;}),
   rename:(id,memoryId,name,userId)=>serial(async()=>{const r=await read(id,userId),m=r.memories.find(m=>m.id===memoryId);if(!m)deny(404,'녹음을 찾을 수 없어요');const value=typeof name==='string'?name.trim().slice(0,32):'';if(!value)deny(400,'소리 이름을 입력해 주세요');m.name=value;await atomic(path.join(folder(id),'walk.json'),r);await atomic(path.join(folder(id),'summary.json'),summary(r));return r;})
  };
 }
