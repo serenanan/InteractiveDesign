@@ -159,3 +159,5 @@
 .layout-edit,.layout-cancel{position:absolute;top:94px;left:20px;z-index:8;background:#ffffffe0;border-radius:24px;padding:10px 14px;font-size:12px;translate:none!important}.layout-cancel{left:110px}.editing .island-choice{outline:1px dashed #66826b;outline-offset:5px;cursor:grab}.editing .selection-card,.editing .bottom-cta{display:none!important}.island-layers{grid-column:1/-1;display:flex;overflow:auto;gap:5px;max-height:48px}.island-layers button{padding:7px 10px;border-radius:18px;white-space:nowrap;background:#e9efe4;font-size:11px}.island-layers [aria-pressed=true]{background:#315849;color:white}
 
 .place-retry{font-size:11px;color:#315849;text-decoration:underline;min-height:32px;padding:3px 7px;border-radius:12px;background:#e7efdf}.place-retry:disabled{opacity:.55}
+
+.layout-reset{position:absolute;top:94px;left:185px;z-index:8;background:#ffffffe0;border-radius:24px;padding:10px 12px;font-size:12px;translate:none!important}
