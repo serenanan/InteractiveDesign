@@ -8,6 +8,11 @@ const Terrain = (() => {
     for(let j=0;j<8;j++)route.push({x:a[0]+(b[0]-a[0])*j/8,y:a[1]+(b[1]-a[1])*j/8});
   }
   route.push({x:118,y:216});
+  // Stable random routes give each example its own silhouette and matching shoreline.
+  function demoRoute(seed){let value=seed>>>0;const random=()=>{value=(Math.imul(value,1664525)+1013904223)>>>0;return value/4294967296;};const rx=65+random()*60,ry=32+random()*55,angle=random()*Math.PI,phase=random()*Math.PI*2,vertices=[];
+    for(let i=0;i<12;i++){const a=i*Math.PI*2/12,bulge=.72+random()*.35+.16*Math.cos(a-phase),x=Math.cos(a)*rx*bulge,y=Math.sin(a)*ry*bulge;vertices.push({x:196.5+x*Math.cos(angle)-y*Math.sin(angle),y:140+(x*Math.sin(angle)+y*Math.cos(angle))*.72});}
+    const result=[];for(let i=0;i<vertices.length;i++){const a=vertices[i],b=vertices[(i+1)%vertices.length];for(let j=0;j<8;j++)result.push({x:a.x+(b.x-a.x)*j/8,y:a.y+(b.y-a.y)*j/8});}result.push({...vertices[0]});result.demo=true;return result;
+  }
   const at = (progress,routeData=route) => routeData[Math.min(routeData.length-1,Math.floor(Math.max(0,Math.min(1,progress))*(routeData.length-1)))];
   const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
   // 把路线周围的地形种子包成岛屿。边界是艺术表达，不是实际探索范围。
@@ -155,7 +160,7 @@ const Terrain = (() => {
   function canvasPoint(canvas,x,y){const v=canvasView(canvas);return {x:(x-v.x)/v.scale,y:(y-v.y)/v.scale};}
   function prepare(canvas){const dpr=Math.min(window.devicePixelRatio||1,2),v=canvasView(canvas);if(canvas.width!==Math.round(v.w*dpr)||canvas.height!==Math.round(v.h*dpr)){canvas.width=Math.round(v.w*dpr);canvas.height=Math.round(v.h*dpr);}const c=canvas.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,canvas.width,canvas.height);c.setTransform(dpr*v.scale,0,0,dpr*v.scale,dpr*v.x,dpr*v.y);return c;}
   function draw(canvas,progress,time,{map=false,walking=false,memories=[],seed=1,geometry=null,thumbnail=false,selectedMemory=-1,steps=null,routeData=null}={}){
-    const realRoute=!!routeData;routeData=routeData||route;
+    const realRoute=!!routeData&&!routeData.demo;routeData=routeData||route;
     const c=prepare(canvas);const points=geometry||outline(progress,seed,routeData);
     if(thumbnail||realRoute){
       const view=camera(points,thumbnail);
@@ -217,7 +222,7 @@ const Terrain = (() => {
   function camera(points,thumbnail=false){const xs=points.map(p=>p.x),ys=points.map(p=>p.y);const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys)+34;return {cx:(minX+maxX)/2,cy:(minY+maxY)/2,scale:Math.min(thumbnail?Infinity:1,345/Math.max(1,maxX-minX),245/Math.max(1,maxY-minY))};}
   function screenPoint(p,points){const view=camera(points);return {x:196.5+(p.x-view.cx)*view.scale,y:150+(p.y-view.cy)*view.scale};}
   function worldPoint(p,points){const view=camera(points);return {x:(p.x-196.5)/view.scale+view.cx,y:(p.y-150)/view.scale+view.cy};}
-  return {camera,canvasPoint,pixelPoint,screenPoint,worldPoint,route,at,hull,outline,draw,inside,edgeDistance,placements,setDecorations,clipPlane};
+  return {camera,canvasPoint,pixelPoint,screenPoint,worldPoint,route,demoRoute,at,hull,outline,draw,inside,edgeDistance,placements,setDecorations,clipPlane};
 })();
 
 if(typeof module!=='undefined')module.exports=Terrain;

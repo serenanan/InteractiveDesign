@@ -25,3 +25,5 @@ test('섬 확대 제한과 등비 렌더링',()=>{
   const p={x:125,y:180},pixel=T.pixelPoint(canvas,p),back=T.canvasPoint(canvas,pixel.x,pixel.y);assert(Math.abs(back.x-p.x)<1e-9&&Math.abs(back.y-p.y)<1e-9);
  }
 });
+
+test('example islands have stable varied silhouettes and replay follows the same route',()=>{const seed=id=>[...id].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,7),shapes=[],ratios=[];for(const friend of ['cheng','lin','yun'])for(let i=1;i<=3;i++){const n=seed(friend+'-'+i),r=T.demoRoute(n),poly=T.outline(1,n,r);assert.deepEqual(T.demoRoute(n),r);assert.deepEqual(T.outline(1,n,T.demoRoute(n)),poly);assert.equal(r.demo,true);assert(Math.hypot(r[0].x-r.at(-1).x,r[0].y-r.at(-1).y)<.001);assert(poly.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)));ratios.push((Math.max(...poly.map(p=>p.x))-Math.min(...poly.map(p=>p.x)))/(Math.max(...poly.map(p=>p.y))-Math.min(...poly.map(p=>p.y))));shapes.push(JSON.stringify(poly));const memories=[{position:.4}];const ornaments=T.placements(poly,n,memories,r);assert.equal(ornaments.length,1);assert(T.inside(ornaments[0],poly));}assert.equal(new Set(shapes).size,9);assert(Math.max(...ratios)-Math.min(...ratios)>.5);});

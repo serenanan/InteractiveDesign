@@ -17,14 +17,14 @@ const journals = Object.fromEntries(friends.map(f=>[f.id,[
 ].slice(0,f.count)]));
 // 每座岛固定保存自己的轮廓和装饰种子，缩略图、详情和回放共用。
 const seedFrom = id => [...id].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,7);
-for(const list of Object.values(journals))for(const walk of list){walk.seed=seedFrom(walk.id);walk.geometry=Terrain.outline(walk.progress,walk.seed);}
+for(const list of Object.values(journals))for(const walk of list){walk.seed=seedFrom(walk.id);walk.demoRoute=Terrain.demoRoute(walk.seed);walk.geometry=Terrain.outline(walk.progress,walk.seed,walk.demoRoute);}
 const decorNames=['imgWhiteScallop','imgConchShell','imgLavenderStarfish','imgLavenderRocks','imgSeaGlass','imgGrassTufts','imgRearPalm','imgFrontPalm'];
 const decorSprites=decorNames.map(name=>{const image=new Image();image.src=name==='imgGrassTufts'?'assets/grass-tufts.png':'assets/'+name+'.svg';image.onload=()=>{if(state.page==='overview')drawThumbnails();};return image;});
 Terrain.setDecorations(decorSprites);
 function drawThumbnails(){
   document.querySelectorAll('[data-island-index]').forEach(canvas=>{
     const walk=currentList()[Number(canvas.dataset.islandIndex)];
-    Terrain.draw(canvas,walk.progress,0,{thumbnail:true,seed:walk.seed,geometry:walk.geometry,memories:walk.memories,routeData:walk.gpsMode==='real'?Geo.route(walk.track):null});
+    Terrain.draw(canvas,walk.progress,0,{thumbnail:true,seed:walk.seed,geometry:walk.geometry,memories:walk.memories,routeData:routeFor(walk)});
   });
 }
 const seaCameras={};
@@ -392,7 +392,7 @@ document.addEventListener('input',e=>{
 $('screen').addEventListener('click',e=>{
   if(e.target.id!=='terrain'||!['detail','replay'].includes(state.page)||e.target.suppressIslandClick)return;
   const r=e.target.getBoundingClientRect(),screenPoint=Terrain.canvasPoint(e.target,e.clientX-r.left,e.clientY-r.top),sx=screenPoint.x,sy=screenPoint.y;
-  const w=currentWalk(),visible=visibleProgress(w),routeData=routeFor(w)||Terrain.route,shape=w.gpsMode==='real'?Terrain.outline(1,w.seed,routeData):state.page==='replay'?Terrain.outline(visible,w.seed):w.geometry;
+  const w=currentWalk(),visible=visibleProgress(w),routeData=routeFor(w)||Terrain.route,shape=w.gpsMode==='real'?Terrain.outline(1,w.seed,routeData):state.page==='replay'?Terrain.outline(visible,w.seed,routeData):w.geometry;
   const {x,y}=w.gpsMode==='real'?Terrain.worldPoint({x:sx,y:sy},shape):{x:sx,y:sy};
   let index=-1;
   if(state.view==='map')index=w.memories.findIndex(m=>{const p=m.worldPosition||Terrain.at(m.position);return m.position<=visible&&Math.hypot(x-p.x,y-p.y)<23;});
@@ -447,7 +447,7 @@ const paired=()=>!!RoomClient.snapshot().session;
 const myPerson=()=>RoomClient.snapshot().room?.people.find(p=>p.id===RoomClient.snapshot().session?.personId);
 const amHost=()=>RoomClient.snapshot().room?.hostId===RoomClient.snapshot().session?.personId;
 function gpsText(){const s=GPS.snapshot();return (gpsLabels[s.status]||'아직 꺼져 있어요')+(s.fix?` · ±${Math.round(s.fix.accuracy)}m`:'');}
-function routeFor(w){if(w.gpsMode!=='real')return null;const time=state.page==='replay'?state.replay.progress*w.duration:Infinity;return Geo.route((w.track||[]).filter(p=>p.elapsed<=time));}
+function routeFor(w){if(w.demoRoute)return w.demoRoute;if(w.gpsMode!=='real')return null;const time=state.page==='replay'?state.replay.progress*w.duration:Infinity;return Geo.route((w.track||[]).filter(p=>p.elapsed<=time));}
 function visibleProgress(w){return w.gpsMode==='real'?1:state.page==='replay'?state.replay.progress*w.progress:w.progress;}
 function visibleMemories(w){return w.memories.map(m=>w.gpsMode==='real'&&state.page==='replay'&&(m.elapsed||0)>state.replay.progress*w.duration?{...m,position:2}:m);}
 function rememberGPS(m,w,index=null){if(w.gpsMode!=='real')return;const i=index??Math.max(0,w.track.length-1);m.trackIndex=i;m.location=w.track[i]||null;m.elapsed??=w.duration;m.position=0;const route=Geo.route(w.track.slice(0,i+1));m.worldPosition=route.at(-1);m.birthGeometry=Terrain.outline(1,w.seed,route);}
