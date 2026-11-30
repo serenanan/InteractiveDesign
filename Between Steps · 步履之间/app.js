@@ -24,12 +24,12 @@ Terrain.setDecorations(decorSprites);
 function drawThumbnails(){
   document.querySelectorAll('[data-island-index]').forEach(canvas=>{
     const walk=currentList()[Number(canvas.dataset.islandIndex)];
-    Terrain.draw(canvas,walk.progress,0,{thumbnail:true,seed:walk.seed,geometry:walk.geometry,memories:walk.memories,routeData:routeFor(walk)});
+    Terrain.draw(canvas,walk.progress,0,{thumbnail:true,seed:walk.seed,geometry:walk.geometry,memories:canvas.dataset.stackGhost?[]:walk.memories,routeData:routeFor(walk)});
   });
 }
 const seaCameras={};
 const islandCameras=new Map();
-let voiceOptIn=false,pendingSeaFocus=false,layoutEditing=false,layoutDraft={},placeConsent=false;
+let permissionsBusy=false,voiceOptIn=false,pendingSeaFocus=false,layoutEditing=false,layoutDraft={},placeConsent=false;
 try{placeConsent=localStorage.getItem("between-steps-place-consent")==="true";}catch{}
 let manualLayouts={};try{manualLayouts=JSON.parse(localStorage.getItem("between-steps-island-layouts-v2")||"{}");}catch{}
 const SEA_MIN=.65,SEA_MAX=3;
@@ -115,10 +115,10 @@ function render(){
     const locations=IslandView.locations(groups.map(g=>list[g.base])).map((p,i)=>({...p,...(layoutEditing?layoutDraft[groups[i].id]:manualLayouts[currentFriend().id]?.[groups[i].id])}));
     const seaHeight=Math.max(1400,...locations.map(p=>p.y+p.h+180));
     html+=`<div id="sea-viewport" class="sea-viewport" tabindex="0" aria-label="섬이 있는 바다. 드래그, 두 손가락 확대·축소 또는 방향키로 이동할 수 있어요"><div id="sea-world" class="sea-world" style="width:1260px;height:${seaHeight}px;background-image:url('${asset('234-1512','imgBs1')}')">`;
-    html+=groups.map((g,i)=>{const w=list[g.base],p=locations[i],selectedIndex=g.indices.includes(state.selected)?state.selected:g.indices.at(-1);return `<button class="island-choice ${g.indices.includes(state.selected)?'selected':''}" data-action="select-island" data-index="${selectedIndex}" data-group-id="${esc(g.id)}" aria-label="섬 선택: ${esc(w.name)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px"><canvas class="island-thumbnail" data-island-index="${g.base}" aria-hidden="true"></canvas><small>${esc(w.name)}${g.indices.length>1?' · '+g.indices.length+'겹':''}</small></button>`;}).join('');
+    html+=groups.map((g,i)=>{const w=list[g.base],p=locations[i],selectedIndex=g.indices.includes(state.selected)?state.selected:g.indices.at(-1);return `<button class="island-choice ${g.indices.includes(state.selected)?'selected':''}" data-action="select-island" data-index="${selectedIndex}" data-group-id="${esc(g.id)}" aria-label="섬 선택: ${esc(w.name)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px">${Array.from({length:Math.min(3,g.indices.length-1)},(_,layer)=>`<canvas class="island-thumbnail stack-ghost" data-island-index="${g.base}" data-stack-ghost="true" style="transform:translate(${(layer+1)*-4}px,${(layer+1)*7}px);z-index:${3-layer}" aria-hidden="true"></canvas>`).reverse().join('')}<canvas class="island-thumbnail stack-front" data-island-index="${g.base}" aria-hidden="true"></canvas><small>${esc(w.name)}${g.indices.length>1?' · '+g.indices.length+'겹':''}</small></button>`;}).join('');
     html+=`</div></div><div class="sea-controls" aria-label="바다 확대·축소"><button data-action="zoom-in" aria-label="바다 확대">＋</button><span id="sea-scale" aria-live="polite">1×</span><button data-action="zoom-out" aria-label="바다 축소">−</button><button data-action="zoom-reset" aria-label="바다 위치 초기화">↺</button></div><button class="layout-edit" data-action="${layoutEditing?'save-layout':'edit-layout'}">${layoutEditing?'배치 저장':'배치 편집'}</button>${layoutEditing?'<button class="layout-cancel" data-action="cancel-layout">취소</button><button class="layout-reset" data-action="reset-layout">순서대로 정렬</button>':''}`;
     if(!list.length)html+='<div class="empty-sea"><strong>아직 함께 만든 섬이 없어요</strong><p>이 친구와 함께 걸으며<br>첫 번째 섬을 만들어 보세요.</p></div>';
-    if(selected)html+=`<article class="selection-card"><span class="eyebrow">${activeGroup?.indices.length>1?activeGroup.indices.length+'겹의 산책':'A WALK TO REMEMBER'}</span><h2>${esc(list[activeGroup.base].name)}</h2><p>${esc(IslandView.label(selected))}${selected.gpsMode==='real'&&!(selected.placeKind==='area-ko-v3'&&selected.placeName)&&IslandView.origin(selected)?` <button class="place-retry" data-action="retry-place" ${selected.placeLoading?'disabled':''}>${selected.placeLoading?'확인 중':'지역명 확인'}</button>`:''}<br>${esc(selected.date)}${activeGroup.indices.length>1?' · '+esc(selected.name):''}</p><p>${Math.ceil(selected.duration/60)}분 · ${selected.distance.toFixed(2)} km · ${selected.memories.length} 개의 소리</p><button class="view-memory" data-action="detail">추억 보기</button>${activeGroup?.indices.length>1?`<div class="island-layers" aria-label="날짜별 산책">${activeGroup.indices.map(i=>`<button data-action="choose-layer" data-index="${i}" aria-pressed="${i===state.selected}">${esc(list[i].date)}${list[i].duration?' · '+Math.ceil(list[i].duration/60)+'분':''}</button>`).join('')}</div>`:''}</article>`;
+    if(selected)html+=`<article class="selection-card"><span class="eyebrow">${activeGroup?.indices.length>1?activeGroup.indices.length+'겹의 산책':'A WALK TO REMEMBER'}</span><h2>${esc(list[activeGroup.base].name)}</h2><p>${esc(IslandView.label(selected))}${selected.gpsMode==='real'&&!(selected.placeKind==='area-ko-v3'&&selected.placeName)&&IslandView.origin(selected)?` <button class="place-retry" data-action="retry-place" ${selected.placeLoading?'disabled':''}>${selected.placeLoading?'확인 중':'지역명 확인'}</button>`:''}<br>${esc(selected.date)}${activeGroup.indices.length>1?' · '+esc(selected.name):''}</p><p>${Math.ceil(selected.duration/60)}분 · ${selected.distance.toFixed(2)} km · ${selected.memories.length} 개의 소리</p><button class="view-memory" data-action="detail">추억 보기</button>${activeGroup?.indices.length>1?`<div class="island-layers" aria-label="날짜별 산책">${activeGroup.indices.map(i=>`<button data-action="choose-layer" data-index="${i}" aria-pressed="${i===state.selected}">${esc(list[i].date)} · ${activeGroup.indices.indexOf(i)+1}번째${list[i].duration?' · '+Math.ceil(list[i].duration/60)+'분':''}</button>`).join('')}</div>`:''}</article>`;
     html+=primary('함께 산책하기','prepare','bottom-cta');
   }
   if(state.page==='prepare')html=prepareMarkup();
@@ -230,6 +230,7 @@ function openSheet(content,{locked=false}={}){
 }
 function closeSheet(){if($('sheet').open)$('sheet').close();}
 function startWalk(){
+  if(permissionsBusy){toast('권한 확인을 마친 뒤 출발해 주세요');return;}
   if(stepMode==='real'&&!MotionSensor.snapshot().hasData){sensorSheet();return;}
   state.walk=newWalk();
   state.walk.seed=seedFrom(state.walk.id);
@@ -333,6 +334,8 @@ document.addEventListener('click',event=>{
   if(['create-room','join-room','leave-room','pair-ready','pair-start','pair-resume'].includes(a)){pairAction(a);return;}
   if(a==='retry-place'){lookupPlace();return;}
   if(a==='place-consent'){placeConsent=true;try{localStorage.setItem('between-steps-place-consent','true');}catch{}closeSheet();lookupPlace();return;}
+  if(a==='permissions-all'){permissionsSheet();return;}
+  if(a==='enable-all-permissions'){enableAllPermissions();return;}
   if(a==='enable-gps'){gpsOptions();return;}
   if(a==='gps-name-enable'||a==='gps-only-enable'){placeConsent=a==='gps-name-enable';try{localStorage.setItem('between-steps-place-consent',String(placeConsent));}catch{}closeSheet();gpsMode='real';GPS.start();return;}
   if(a==='solo-start'){if(paired())return;gpsMode='real';startWalk();return;}
@@ -453,7 +456,7 @@ function visibleMemories(w){return w.memories.map(m=>w.gpsMode==='real'&&state.p
 function rememberGPS(m,w,index=null){if(w.gpsMode!=='real')return;const i=index??Math.max(0,w.track.length-1);m.trackIndex=i;m.location=w.track[i]||null;m.elapsed??=w.duration;m.position=0;const route=Geo.route(w.track.slice(0,i+1));m.worldPosition=route.at(-1);m.birthGeometry=Terrain.outline(1,w.seed,route);}
 function prepareMarkup(){
   const {room,lost}=RoomClient.snapshot(),me=myPerson(),other=room?.people.find(p=>p.id!==me?.id),companion=other?.name||currentFriend().name;
-  return nav(`${withCompanion(companion)} 함께 출발해요`,room?'서로를 기다리며 함께 출발해요':'방을 만들거나 친구의 방 코드를 입력해 주세요','overview')+`<div class="prepare-content"><div class="pair-card"><span class="eyebrow">WALK TOGETHER</span><h2>${esc(withCompanion(companion))} 함께</h2>${room?`<p class="room-code-label">방 코드: ${room.code}</p>`:''}${room?`<div class="pair-profile-avatars">${room.people.map(p=>`<span class="avatar avatar-symbol" role="img" aria-label="${esc(p.name)}의 프로필 이미지">${esc(p.avatar||'🌿')}</span>`).join('')}</div><p>${room.people.map(p=>`${p.id===me?.id?'나 ('+esc(p.name)+'）':esc(p.name)} · ${p.online?'연결됨':'연결 끊김'} · ${p.ready?'준비 완료':'준비 전'}`).join('<br>')}</p><p>${lost?'다시 연결하는 중…':other?'두 사람이 연결됐어요. 각자 권한을 허용하고 준비해 주세요.':'옆의 친구에게 방 코드를 알려 주세요.'}</p><button class="secondary" data-action="leave-room">방 나가기</button>`:`<p>${esc(withCompanion(companion))} 연결하고 함께 출발해요.</p>${primary('함께 걸을 방 만들기','create-room')}<div class="join-row"><input class="input" id="room-code" maxlength="6" autocomplete="off" placeholder="6자리 방 코드" aria-label="방 코드"><button class="motion-mode" data-action="join-room">참여하기</button></div><p>위치와 걸음, 소리는 동행자와만 공유해요.</p>`}</div><div class="permissions"><div class="permission-row"><strong>현재 위치</strong><button class="motion-mode" id="gps-mode" data-action="enable-gps">${gpsMode==='real'?gpsText():'GPS 켜기'}</button></div><div class="permission-row"><strong>걸음 감지</strong><button class="motion-mode" id="motion-mode" data-action="motion-options">${stepMode==='real'?motionStatus():'걸음 감지 켜기'}</button></div><div class="permission-row"><strong>기억 저장</strong><button class="motion-mode" id="prepare-voice" data-action="voice-options">${voiceOptIn?'마이크 준비 완료':'마이크 켜기'}</button></div></div></div><div class="prepare-footer">${room?`${primary(me?.ready?'준비 완료 · 친구를 기다려요':'준비됐어요','pair-ready')}${amHost()?primary('함께 출발하기','pair-start'): '<p class="prepare-note">둘 다 준비되면 방을 만든 사람이 시작해 주세요.</p>'}`:`${primary('혼자 산책하기','solo-start')}<button class="secondary" data-action="demo-start">산책 미리보기</button>`}</div>`;
+  return nav(`${withCompanion(companion)} 함께 출발해요`,room?'서로를 기다리며 함께 출발해요':'방을 만들거나 친구의 방 코드를 입력해 주세요','overview')+`<div class="prepare-content"><div class="pair-card"><span class="eyebrow">WALK TOGETHER</span><h2>${esc(withCompanion(companion))} 함께</h2>${room?`<p class="room-code-label">방 코드: ${room.code}</p>`:''}${room?`<div class="pair-profile-avatars">${room.people.map(p=>`<span class="avatar avatar-symbol" role="img" aria-label="${esc(p.name)}의 프로필 이미지">${esc(p.avatar||'🌿')}</span>`).join('')}</div><p>${room.people.map(p=>`${p.id===me?.id?'나 ('+esc(p.name)+'）':esc(p.name)} · ${p.online?'연결됨':'연결 끊김'} · ${p.ready?'준비 완료':'준비 전'}`).join('<br>')}</p><p>${lost?'다시 연결하는 중…':other?'두 사람이 연결됐어요. 각자 권한을 허용하고 준비해 주세요.':'옆의 친구에게 방 코드를 알려 주세요.'}</p><button class="secondary" data-action="leave-room">방 나가기</button>`:`<p>${esc(withCompanion(companion))} 연결하고 함께 출발해요.</p>${primary('함께 걸을 방 만들기','create-room')}<div class="join-row"><input class="input" id="room-code" maxlength="6" autocomplete="off" placeholder="6자리 방 코드" aria-label="방 코드"><button class="motion-mode" data-action="join-room">참여하기</button></div><p>위치와 걸음, 소리는 동행자와만 공유해요.</p>`}</div><div class="permissions"><button class="permissions-all" data-action="permissions-all" ${permissionsBusy?'disabled':''}>${permissionsBusy?'권한 확인 중…':'위치·걸음·마이크 한 번에 켜기'}</button><div class="permission-row"><strong>현재 위치</strong><button class="motion-mode" id="gps-mode" data-action="enable-gps">${gpsMode==='real'?gpsText():'GPS 켜기'}</button></div><div class="permission-row"><strong>걸음 감지</strong><button class="motion-mode" id="motion-mode" data-action="motion-options">${stepMode==='real'?motionStatus():'걸음 감지 켜기'}</button></div><div class="permission-row"><strong>기억 저장</strong><button class="motion-mode" id="prepare-voice" data-action="voice-options">${voiceOptIn?'마이크 준비 완료':'마이크 켜기'}</button></div></div></div><div class="prepare-footer">${room?`${primary(me?.ready?'준비 완료 · 친구를 기다려요':'준비됐어요','pair-ready')}${amHost()?primary('함께 출발하기','pair-start'): '<p class="prepare-note">둘 다 준비되면 방을 만든 사람이 시작해 주세요.</p>'}`:`${primary('혼자 산책하기','solo-start')}<button class="secondary" data-action="demo-start">산책 미리보기</button>`}</div>`;
 }
 function updateSensors(){
   if($('gps-mode'))$('gps-mode').textContent=gpsText();
@@ -508,6 +511,7 @@ RoomClient.onError(error=>{
   else if(state.page==='prepare'&&Date.now()-lastPairError>10000){lastPairError=Date.now();toast(error.message);}
 });
 async function pairAction(action){
+  if(permissionsBusy&&['pair-ready','pair-start','pair-resume'].includes(action)){toast('권한 확인을 마친 뒤 출발해 주세요');return;}
   if(!Profile.get()&&['create-room','join-room'].includes(action)){editProfile();return;}
   if(pairBusy)return;pairBusy=true;
   try{
@@ -701,3 +705,16 @@ function fitIslandCamera(canvas,walk,progress){const camera=canvas.islandView;if
 function focusSelectedIsland(){const view=$('sea-viewport'),button=document.querySelector('.island-choice.selected'),card=document.querySelector('.selection-card');if(!view||!button)return;const c=seaCamera(),top=110,bottom=card?card.getBoundingClientRect().top-view.getBoundingClientRect().top-12:view.clientHeight-100;if(document.querySelectorAll('.island-choice').length<=4&&!manualLayouts[currentFriend().id]){c.scale=Math.min(.8,view.clientWidth/393);c.x=0;c.y=0;applySeaCamera();return;}c.scale=Math.min(1,view.clientWidth/393);c.x=view.clientWidth/2-(parseFloat(button.style.left)+button.offsetWidth/2)*c.scale;c.y=(top+Math.max(top+80,bottom))/2-(parseFloat(button.style.top)+button.offsetHeight/2)*c.scale;applySeaCamera();}
 
 function withCompanion(name){const code=String(name).charCodeAt(String(name).length-1);return name+(code>=0xac00&&code<=0xd7a3&&(code-0xac00)%28?'과':'와');}
+
+function permissionsSheet(){openSheet(`<h2>산책 준비를 한 번에</h2><p>위치는 섬과 지역 이름에, 움직임은 걸음에 사용해요. 마이크는 최근 소리를 잠시 보관하며 버튼을 누른 구간만 저장해요. 함께 있는 사람의 동의를 받고 켜 주세요.</p><p>지역 이름을 위해 시작 지점 좌표만 Photon(photon.komoot.io)에 보내요. 휴대폰의 위치·동작·마이크 확인창은 따로 나타날 수 있어요.</p>${primary('동의하고 모두 켜기','enable-all-permissions')}<button class="secondary" data-action="close-sheet">나중에</button>`);}
+async function enableAllPermissions(){
+ if(permissionsBusy)return;permissionsBusy=true;closeSheet();placeConsent=true;try{localStorage.setItem('between-steps-place-consent','true');}catch{}gpsMode='real';
+ // Start each permission call in the original click gesture, before awaiting any prompt.
+ let movement,microphone;
+ try{movement=MotionSensor.enable();}catch{movement=Promise.resolve(false);}
+ try{microphone=VoiceMemory.authorize();}catch{microphone=Promise.resolve(false);}
+ try{GPS.start();}catch{}
+ if(state.page==='prepare')render();
+ try{const [m,v]=await Promise.allSettled([movement,microphone]);if(m.status==='fulfilled'&&m.value)stepMode='real';voiceOptIn=v.status==='fulfilled'&&!!v.value;}
+ finally{permissionsBusy=false;if(state.page==='prepare'){render();toast('각 권한 상태를 확인해 주세요. 위치와 센서 준비에는 잠시 걸릴 수 있어요');}}
+}
