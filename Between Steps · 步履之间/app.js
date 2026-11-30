@@ -28,6 +28,7 @@ function drawThumbnails(){
   });
 }
 const seaCameras={};
+const islandCameras=new Map();
 const SEA_MIN=.65,SEA_MAX=3;
 let state={page:'home',friend:1,selected:1,view:'island',ready:false,paused:false,walk:null,replay:{progress:0,speed:2,playing:false},playingMemory:-1,selectedMemory:-1};
 let stepMode='demo';
@@ -80,7 +81,7 @@ function shell(content,sea=false,page=state.page){
 function nav(title,sub,back='back',extra=''){
   return `<header class="nav"><button class="icon-button" data-action="${back}" aria-label="뒤로">${img(asset('234-1512','imgBs'))}</button><div class="nav-title"><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${extra}</header>`;
 }
-function tabs(){return `<div class="tabs"><button data-action="island-view" class="${state.view==='island'?'active':''}" aria-pressed="${state.view==='island'}">섬</button><button data-action="map-view" class="${state.view==='map'?'active':''}" aria-pressed="${state.view==='map'}">경로</button></div>`;}
+function tabs(){return '';}
 function island(){return `<span class="island" aria-hidden="true">${['imgIslandShadow','imgShoreFoam','imgLowerTerrace','imgMiddleTerrace','imgUpperTerrace','imgSandSurface'].map(key=>img(asset('234-1540',key))).join('')}</span>`;}
 function toast(text){$('toast').textContent=text;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),3400);}
 // 声音烟花的视觉方案尚未确定，先停用旧粒子动画。
@@ -96,7 +97,6 @@ function go(page){
   render();
 }
 function render(){
-  StreetMap.unmount();
   const oldPrepare=document.querySelector('.page-prepare'),oldContent=document.querySelector('.prepare-content');
   const prepareScroll=oldPrepare?.scrollTop||0,contentScroll=oldContent?.scrollTop||0;
   if(['detail','replay'].includes(state.page)&&!currentWalk())state.page='overview';
@@ -107,28 +107,26 @@ function render(){
   if(state.page==='overview'){
     const list=currentList(),selected=list[state.selected];
     html=nav(`${f.name}와 나의 섬`,`섬 개수: ${list.length}`,'home',`<div class="avatars"><button class="profile-inline" data-action="edit-profile" aria-label="프로필 수정">${avatar('me')}</button>${avatar()}</div>`);
-    const locations=list.map((w,i)=>i<3?[
-      {x:198,y:197,w:181,h:167},{x:18,y:327,w:246,h:228},{x:227,y:418,w:151,h:140}
-    ][i]:{x:460+((i-3)%3)*240+Math.sin(i*7)*22,y:180+Math.floor((i-3)/3)*230+Math.cos(i*3)*25,w:190+(i%3)*14,h:185});
+    const locations=IslandView.locations(list);
     const seaHeight=Math.max(1400,...locations.map(p=>p.y+p.h+180));
     html+=`<div id="sea-viewport" class="sea-viewport" tabindex="0" aria-label="섬이 있는 바다. 드래그, 두 손가락 확대·축소 또는 방향키로 이동할 수 있어요"><div id="sea-world" class="sea-world" style="width:1260px;height:${seaHeight}px;background-image:url('${asset('234-1512','imgBs1')}')">`;
     html+=list.map((w,i)=>{const p=locations[i];return `<button class="island-choice ${i===state.selected?'selected':''}" data-action="select-island" data-index="${i}" aria-label="섬 선택: ${esc(w.name)}" style="left:${p.x}px;top:${p.y}px;width:${p.w}px;height:${p.h}px"><canvas class="island-thumbnail" data-island-index="${i}" aria-hidden="true"></canvas><small>${esc(w.name)}</small></button>`;}).join('');
     html+=`</div></div><div class="sea-controls" aria-label="바다 확대·축소"><button data-action="zoom-in" aria-label="바다 확대">＋</button><span id="sea-scale" aria-live="polite">1×</span><button data-action="zoom-out" aria-label="바다 축소">−</button><button data-action="zoom-reset" aria-label="바다 위치 초기화">초기화</button></div><p class="sea-help">드래그로 둘러보기 · 두 손가락으로 확대·축소</p>`;
     if(!list.length)html+='<div class="empty-sea"><strong>아직 함께 만든 섬이 없어요</strong><p>이 친구와 함께 걸으며<br>첫 번째 섬을 만들어 보세요.</p></div>';
-    if(selected)html+=`<article class="selection-card"><span class="eyebrow">A WALK TO REMEMBER</span><h2>${esc(selected.name)}</h2><p>${selected.place} / ${selected.date}</p><p>${Math.ceil(selected.duration/60)}분 · ${selected.distance.toFixed(2)} km · ${selected.memories.length} 개의 소리</p><button class="view-memory" data-action="detail">추억 보기</button></article>`;
+    if(selected)html+=`<article class="selection-card"><span class="eyebrow">A WALK TO REMEMBER</span><h2>${esc(selected.name)}</h2><p>${esc(IslandView.label(selected))}<br>${esc(selected.date)}</p><p>${Math.ceil(selected.duration/60)}분 · ${selected.distance.toFixed(2)} km · ${selected.memories.length} 개의 소리</p><button class="view-memory" data-action="detail">추억 보기</button></article>`;
     html+=primary('함께 산책하기','prepare','bottom-cta');
   }
   if(state.page==='prepare')html=prepareMarkup();
   if(state.page==='walk'){
-    html=nav('함께 걷는 중',state.walk.paired?`${f.name}와 함께 · 함께 걷는 중`:state.walk.motionMode==='real'?'발걸음을 따라':`${f.name}와 함께 · 체험 모드`,'pause')+`<div class="stats"><div><strong id="walk-time">${clock(state.walk.duration)}</strong><small>산책 시간</small></div><div><strong id="walk-distance">${state.walk.distance.toFixed(2)}</strong><small>${state.walk.gpsMode==='real'?'km · GPS 추정':'km · 체험'}</small></div><div><strong id="walk-steps">${state.walk.motionMode==='real'?state.walk.steps:Math.floor(state.walk.progress*3600)}</strong><small>${state.walk.paired?'함께 걸은 수 · 추정':state.walk.motionMode==='real'?'내 걸음 수 · 추정':'함께 걸은 수 · 체험'}</small></div></div><div class="walk-tabs">${tabs()}</div><div class="world walk-world"><canvas id="terrain" aria-label="산책하며 자라는 섬"></canvas></div><p class="world-hint" id="step-hint">${state.walk.motionMode==='real'?'발걸음을 기다려요':'발걸음이 만나 섬이 자라고 있어요'} · ${state.walk.memories.length} 개의 소리</p><button class="primary record-cta" data-action="record">${img(asset('238-1762','img2'))}지금의 소리 담기</button>${voiceMarkup()}<div id="pair-extra" class="pair-extra"></div><div class="walk-actions"><button data-action="pause">일시 정지</button><button data-action="finish">산책 마치기</button></div>`;
+    html=nav('함께 걷는 중',state.walk.paired?`${f.name}와 함께 · 함께 걷는 중`:state.walk.motionMode==='real'?'발걸음을 따라':`${f.name}와 함께 · 체험 모드`,'pause')+`<div class="stats"><div><strong id="walk-time">${clock(state.walk.duration)}</strong><small>산책 시간</small></div><div><strong id="walk-distance">${state.walk.distance.toFixed(2)}</strong><small>${state.walk.gpsMode==='real'?'km · GPS 추정':'km · 체험'}</small></div><div><strong id="walk-steps">${state.walk.motionMode==='real'?state.walk.steps:Math.floor(state.walk.progress*3600)}</strong><small>${state.walk.paired?'함께 걸은 수 · 추정':state.walk.motionMode==='real'?'내 걸음 수 · 추정':'함께 걸은 수 · 체험'}</small></div></div><p class="walk-location">${esc(IslandView.label(state.walk))}</p>${islandWorldMarkup(true)}<p class="world-hint" id="step-hint">${state.walk.motionMode==='real'?'발걸음을 기다려요':'발걸음이 만나 섬이 자라고 있어요'} · ${state.walk.memories.length} 개의 소리</p>${voiceMarkup()}<div id="pair-extra" class="pair-extra"></div><div class="walk-actions"><button data-action="pause">일시 정지</button><button data-action="finish">산책 마치기</button></div>`;
   }
   if(state.page==='detail'||state.page==='replay'){
     const w=currentWalk(),replaying=state.page==='replay';
-    html=nav(w.name,`${f.name}와 함께 · ${w.place} / ${w.date}`,replaying?'detail':'overview',tabs());
-    html+=`<div class="world"><canvas id="terrain" class="map-canvas" aria-label="산책 경로와 섬의 추억 재생"></canvas></div>`;
-    html+=`<p class="world-hint">${replaying?'경로는 배속으로, 소리는 원래 속도로 재생해요':(w.memories.length?(state.view==='map'?'지도 위 소리 표시를 눌러 추억을 들어보세요.':'섬의 오브제를 눌러 그때의 소리를 들어보세요.'):'아직 이 섬에 담긴 소리가 없어요.')}</p>`;
+    html=nav(w.name,`${f.name}와 함께 · ${w.date}`,replaying?'detail':'overview',tabs());
+    html+=islandWorldMarkup(false);
+    html+=`<p class="world-hint">${replaying?'섬의 시간은 빠르게, 소리는 원래 속도로 재생해요':(w.memories.length?(state.view==='map'?'지도 위 소리 표시를 눌러 추억을 들어보세요.':'섬의 오브제를 눌러 그때의 소리를 들어보세요.'):'아직 이 섬에 담긴 소리가 없어요.')}</p>`;
     if(!replaying){
-      html+=`<p class="storage-note">${w.archiveId?'테스트 서버에 보관 중 · 서버 초기화 시 사라질 수 있어요':'현재 페이지에만 보관 · 새로고침하면 사라져요'}</p>`;
+      html+=`<p class="detail-location">${esc(IslandView.label(w))}</p><p class="storage-note">${w.archiveId?'테스트 서버에 보관 중 · 서버 초기화 시 사라질 수 있어요':'현재 페이지에만 보관 · 새로고침하면 사라져요'}</p>`;
       if(w.memories.length)html+=`<button class="sound-library-button" data-action="sound-list">소리 목록 · ${w.memories.length}개</button>`;
       const m=w.memories[state.selectedMemory]||null;
       if(m)html+=`<div class="player"><button class="round-play" data-action="${m?'play-memory':'sound-list'}" data-index="${state.selectedMemory}" aria-label="소리 재생">${state.playingMemory>=0?'Ⅱ':'▶'}</button><div class="player-title">${m?esc(m.name):'아직 담긴 소리가 없어요'}</div><div class="player-meta">${m?`${m.url||w.archiveId?'소리의 추억':'소리 조각'} · ${clock(m.duration)}`:'다음 산책에서는 곁의 소리를 담아 보세요'}</div><div class="track"><i id="sound-progress"></i></div><button class="sound-list-link" data-action="close-sound" aria-label="플레이어 접기" style="position:absolute;right:10px;top:10px;min-height:44px;font-size:12px;color:#7d857f">접기</button><button class="sound-name-button" data-action="rename-sound" data-index="${state.selectedMemory}">이름 짓기</button></div>`;
@@ -146,7 +144,7 @@ function render(){
     const walk=state.page==='walk'?state.walk:currentWalk();
     const progress=visibleProgress(walk);
     const time=state.page==='walk'?walk.duration:state.page==='replay'?state.replay.progress*walk.duration:performance.now()/1000;
-    if(state.view==='map'){StreetMap.mount(canvas,walk,mapOptions(walk));return;}
+    setupIslandView(canvas,walk);
     Terrain.draw(canvas,progress,time,{selectedMemory:state.playingMemory>=0?state.playingMemory:state.selectedMemory,
       map:state.view==='map',walking:state.page==='walk'&&!state.paused,memories:visibleMemories(walk),seed:walk.seed,
       routeData:routeFor(walk),steps:waveSteps(walk),geometry:state.page!=='walk'&&state.page!=='replay'?walk.geometry:null});
@@ -287,30 +285,6 @@ function playMemory(index,auto=false){
   }
   if(['detail','replay'].includes(state.page))render();
 }
-async function beginRecording(){
-  VoiceMemory.stop('일반 녹음 사용 중 · 음성 기록 꺼짐');
-  if(openingMic||recorder?.state==='recording')return;
-  stopAudio();
-  openSheet(`<h2>지금의 순간 담기</h2><p>지금 들리는 소리를 이 섬에 남겨 보세요.</p>${primary('마이크로 녹음하기','start-mic')}<button class="secondary" data-action="add-demo">소리 미리 듣기</button>`);
-}
-async function startMic(){
-  if(openingMic)return;
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){toast('녹음은 localhost 또는 HTTPS에서 사용할 수 있어요. 체험 소리도 들어볼 수 있어요.');return;}
-  openingMic=true;const button=document.querySelector('[data-action="start-mic"]');if(button){button.disabled=true;button.textContent='마이크 권한을 요청하는 중…';}
-  try{
-    stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    if(state.page!=='walk'||!$('sheet').open){stream.getTracks().forEach(t=>t.stop());openingMic=false;return;}
-    recorder=new MediaRecorder(stream);chunks=[];recordStart=performance.now();recordPoint=state.walk.progress;const recordingWalk=state.walk,recordElapsed=state.walk.duration,recordTrackIndex=Math.max(0,state.walk.track.length-1);
-    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-    recorder.onstop=()=>{const duration=(performance.now()-recordStart)/1000;stream.getTracks().forEach(t=>t.stop());clearInterval(recordTimer);openingMic=false;
-      if(chunks.length&&state.walk){const blob=new Blob(chunks,{type:recorder.mimeType});const memory={name:'지금의 소리 '+(state.walk.memories.length+1),position:recordPoint,elapsed:recordElapsed,duration,url:URL.createObjectURL(blob),blob,pendingUpload:state.walk.paired};rememberGPS(memory,recordingWalk,recordTrackIndex);state.walk.memories.push(memory);closeSheet();render();burst();nameSound(state.walk.memories.at(-1),true);}else{if(paired())RoomClient.send('recording',{active:false}).catch(()=>{});closeSheet();toast('소리가 녹음되지 않았어요. 다시 시도해 주세요.');}};
-    recorder.onerror=()=>{if(paired())RoomClient.send('recording',{active:false}).catch(()=>{});stream.getTracks().forEach(t=>t.stop());clearInterval(recordTimer);openingMic=false;closeSheet();toast('녹음이 중단됐어요. 다시 시도해 주세요.');};
-    if(state.walk.paired)await RoomClient.send('recording',{active:true});
-    recorder.start();openingMic=false;
-    openSheet(`<h2>지금의 소리를 담고 있어요</h2><p>최대 30초 동안 녹음해요. 소리를 재생하면 섬 위에 불꽃이 피어나요.</p><p class="record-time" id="record-time">00:00</p><div class="waveform">${Array.from({length:35},(_,i)=>`<i style="--i:${i}"></i>`).join('')}</div>${primary('녹음 종료 및 저장','stop-record')}`,{locked:true});
-    recordTimer=setInterval(()=>{const elapsed=(performance.now()-recordStart)/1000;if($('record-time'))$('record-time').textContent=clock(elapsed);if(elapsed>=30&&recorder.state==='recording')recorder.stop();},200);
-  }catch(error){if(paired())RoomClient.send('recording',{active:false}).catch(()=>{});openingMic=false;if(stream)stream.getTracks().forEach(t=>t.stop());toast('마이크 권한이 필요해요. 체험 소리를 들어볼 수도 있어요.');beginRecording();}
-}
 function nameSound(memory,isNew=false){
   if(!memory)return;
   pendingSoundName={memory,isNew,wasPaused:state.paused};
@@ -362,10 +336,6 @@ document.addEventListener('click',event=>{
   if(a==='capture-past'){VoiceMemory.capture();return;}
   if(a==='delete-sound'){confirmDeleteSound(index);return;}
   if(a==='confirm-delete-sound'){deleteSound(index,b);return;}
-  if(a==='record'){beginRecording();return;}
-  if(a==='start-mic'){startMic();return;}
-  if(a==='stop-record'){if(recorder?.state==='recording')recorder.stop();b.disabled=true;return;}
-  if(a==='add-demo'){if(state.walk.paired){toast('함께 걷는 동안 곁의 소리를 녹음해 주세요.');return;}const memory=demoMemory('살랑이는 풍경 소리',state.walk.progress);rememberGPS(memory,state.walk);state.walk.memories.push(memory);closeSheet();render();burst();nameSound(state.walk.memories.at(-1),true);return;}
   if(a==='pause'){pauseWalking();openSheet(`<h2>잠시 쉬어 가도 괜찮아요</h2><p>경로 기록과 걸음 감지를 멈췄어요. 준비되면 다시 함께 걸어요.</p>${primary('산책 계속하기','resume')}<button class="secondary" data-action="finish">산책 마치기</button>`,{locked:true});return;}
   if(a==='resume'){if(state.walk?.paired){showPairPause();return;}resumeWalking();closeSheet();return;}
   if(a==='finish'){finishWalk();return;}
@@ -378,7 +348,7 @@ document.addEventListener('click',event=>{
   }
   if(a==='close-sound'){stopAudio();SoundFireworks.clear();state.selectedMemory=-1;render();return;}
 
-  if(a==='island-view'||a==='map-view'){state.view=a==='island-view'?'island':'map';lastTerrainTick=-1;render();return;}
+  if(['island-zoom-in','island-zoom-out','island-zoom-reset'].includes(a)){changeIslandZoom(a);return;}
   if(a==='replay'){go('replay');state.replay={progress:0,speed:2,playing:true};currentWalk().memories.forEach(m=>m.replayed=false);render();return;}
   if(a==='toggle-replay'){if(state.playingMemory>=0){resumeReplay=false;stopAudio();}if(state.replay.progress>=1){state.replay.progress=0;currentWalk().memories.forEach(m=>m.replayed=false);}state.replay.playing=!state.replay.playing;render();return;}
   if(a==='speed'){state.replay.speed=Number(b.dataset.speed);render();return;}
@@ -401,7 +371,7 @@ document.addEventListener('input',e=>{
 });
 
 $('screen').addEventListener('click',e=>{
-  if(e.target.id!=='terrain'||!['detail','replay'].includes(state.page))return;
+  if(e.target.id!=='terrain'||!['detail','replay'].includes(state.page)||e.target.suppressIslandClick)return;
   const r=e.target.getBoundingClientRect(),screenPoint=Terrain.canvasPoint(e.target,e.clientX-r.left,e.clientY-r.top),sx=screenPoint.x,sy=screenPoint.y;
   const w=currentWalk(),visible=visibleProgress(w),routeData=routeFor(w)||Terrain.route,shape=w.gpsMode==='real'?Terrain.outline(1,w.seed,routeData):state.page==='replay'?Terrain.outline(visible,w.seed):w.geometry;
   const {x,y}=w.gpsMode==='real'?Terrain.worldPoint({x:sx,y:sy},shape):{x:sx,y:sy};
@@ -442,9 +412,9 @@ function frame(now){
     const walk=state.page==='walk'?state.walk:currentWalk(),p=visibleProgress(walk);
     // 静态画面只在进度变化时重画；散步时保留波浪动画。
     const tick=Math.floor(now/(state.page==='walk'?50:100));
-    if(state.view==='map'){StreetMap.mount(c,walk,mapOptions(walk));}
-    else if(tick!==lastTerrainTick){Terrain.draw(c,p,state.page==='walk'?walk.duration:state.page==='replay'?state.replay.progress*walk.duration:now/1000,{selectedMemory:state.playingMemory>=0?state.playingMemory:state.selectedMemory,map:state.view==='map',walking:state.page==='walk'&&!state.paused,memories:visibleMemories(walk),seed:walk.seed,routeData:routeFor(walk),steps:waveSteps(walk),geometry:state.page!=='walk'&&state.page!=='replay'?walk.geometry:null});lastTerrainTick=tick;}
+    if(tick!==lastTerrainTick){Terrain.draw(c,p,state.page==='walk'?walk.duration:state.page==='replay'?state.replay.progress*walk.duration:now/1000,{selectedMemory:state.playingMemory>=0?state.playingMemory:state.selectedMemory,map:state.view==='map',walking:state.page==='walk'&&!state.paused,memories:visibleMemories(walk),seed:walk.seed,routeData:routeFor(walk),steps:waveSteps(walk),geometry:state.page!=='walk'&&state.page!=='replay'?walk.geometry:null});lastTerrainTick=tick;}
   }
+  if(state.page==='walk'&&document.querySelector('.walk-location'))document.querySelector('.walk-location').textContent=IslandView.label(state.walk);
   if(state.page==='walk'&&$('pair-extra'))$('pair-extra').innerHTML=state.walk.memories.some(m=>m.pendingUpload)&&!uploading?'<button data-action="retry-upload">소리 동기화 재시도</button>':'';
   if(audioElement&&$('sound-progress'))$('sound-progress').style.width=`${audioElement.currentTime/(audioElement.duration||1)*100}%`;
   SoundFireworks.draw(now);
@@ -460,7 +430,7 @@ const amHost=()=>RoomClient.snapshot().room?.hostId===RoomClient.snapshot().sess
 function gpsText(){const s=GPS.snapshot();return (gpsLabels[s.status]||'아직 꺼져 있어요')+(s.fix?` · ±${Math.round(s.fix.accuracy)}m`:'');}
 function routeFor(w){if(w.gpsMode!=='real')return null;const time=state.page==='replay'?state.replay.progress*w.duration:Infinity;return Geo.route((w.track||[]).filter(p=>p.elapsed<=time));}
 function visibleProgress(w){return w.gpsMode==='real'?1:state.page==='replay'?state.replay.progress*w.progress:w.progress;}
-function visibleMemories(w){return w.memories.filter(m=>!m.pendingUpload).map(m=>w.gpsMode==='real'&&state.page==='replay'&&(m.elapsed||0)>state.replay.progress*w.duration?{...m,position:2}:m);}
+function visibleMemories(w){return w.memories.map(m=>w.gpsMode==='real'&&state.page==='replay'&&(m.elapsed||0)>state.replay.progress*w.duration?{...m,position:2}:m);}
 function rememberGPS(m,w,index=null){if(w.gpsMode!=='real')return;const i=index??Math.max(0,w.track.length-1);m.trackIndex=i;m.location=w.track[i]||null;m.elapsed??=w.duration;m.position=0;const route=Geo.route(w.track.slice(0,i+1));m.worldPosition=route.at(-1);m.birthGeometry=Terrain.outline(1,w.seed,route);}
 function prepareMarkup(){
   const {room,lost}=RoomClient.snapshot(),me=myPerson(),other=room?.people.find(p=>p.id!==me?.id),companion=other?.name||currentFriend().name;
@@ -654,7 +624,7 @@ async function loadArchivedWalk(w){const saved=await ArchiveClient.get(w.archive
 setInterval(()=>{if(!document.hidden)refreshArchivedWalks();},60000);
 
 // 최근 소리 저장: 대화는 로컬 순환 버퍼, 선택한 WAV만 기존 기록/동기화에 전달합니다.
-function voiceMarkup(){return `<section class="voice-panel" aria-label="최근 소리 기록"><div class="voice-heading"><strong>“기억 저장”이라고 말해 보세요</strong><button data-action="voice-options">설정</button></div><p id="voice-status" role="status"></p><p id="voice-speech"></p><p id="voice-heard" class="voice-heard"></p><div class="voice-buttons"><button class="primary" data-action="capture-past" id="capture-past">기억 압수!</button><button class="secondary" data-action="voice-options" id="voice-toggle">음성 기록 켜기</button></div><small>선택한 소리만 저장 · 테스트 기록은 서버 초기화 시 사라질 수 있어요</small></section>`;}
+function voiceMarkup(){return `<section class="voice-panel" aria-label="최근 소리 기록"><div class="voice-heading"><strong>“기억 저장”이라고 말해 보세요</strong><button data-action="voice-options">설정</button></div><p id="voice-status" role="status"></p><p id="voice-speech"></p><p id="voice-heard" class="voice-heard"></p><div class="voice-buttons"><button class="primary" data-action="capture-past" id="capture-past">기억 압수! · 이전 60초</button><button class="secondary" data-action="voice-options" id="voice-toggle">음성 기록 켜기</button></div><small>선택한 소리만 저장 · 테스트 기록은 서버 초기화 시 사라질 수 있어요</small></section>`;}
 function updateVoiceUI(){const v=VoiceMemory.snapshot();if(!$('voice-status'))return;$('voice-status').textContent=v.status;$('voice-speech').textContent=v.speech;$('voice-heard').textContent=v.heard?'방금 들은 말: '+v.heard:'방금 들은 말: 아직 없어요';$('capture-past').disabled=!v.available||state.paused;$('voice-toggle').textContent=v.enabled?'음성 기록 끄기 / 설정':v.starting?'마이크 연결 중…':'음성 기록 켜기';}
 function voiceOptions(){const v=VoiceMemory.snapshot();openSheet(`<h2>방금 나눈 이야기를 담아요</h2><p>함께 있는 사람의 동의를 받고 켜 주세요. 마이크 소리는 기기에서 잠시 순환 기록하며, 선택하지 않은 소리는 자동으로 덮어써요. “기억 저장” 또는 “기억 압수”라고 말하거나 버튼으로 직전 최대 60초를 담아요. 스텝아라는 이름은 생략해도 돼요. 인식된 말은 화면에만 잠시 표시하며 별도로 저장하지 않아요.</p><p>음성 인식은 브라우저 업체의 온라인 서비스로 소리가 전송될 수 있어요. 인식이 안 되어도 수동 저장은 사용할 수 있어요.</p><p>일시 정지·화면 잠금·백그라운드에서는 멈추며, 돌아오면 다시 켜 주세요. 저장한 조각은 현재 페이지에 남고, 두 사람 산책은 저장 시 기존 서버에 보관해요. 무료 테스트 서버에서는 초기화될 수 있어요.</p>${primary(v.enabled?'음성 기록 끄기':'동의하고 음성 기록 켜기',v.enabled?'voice-disable':'voice-enable')}${v.enabled?'':'<button class="secondary" data-action="voice-manual-enable">음성 인식 없이 수동 저장만 켜기</button>'}<button class="secondary" data-action="close-sheet">나중에</button>`);}
 VoiceMemory.onChange(updateVoiceUI);
@@ -662,10 +632,21 @@ VoiceMemory.onCapture(({blob,duration,lag,kind})=>{
  const w=state.walk;if(state.page!=='walk'||state.paused||!w)return;
  if(w.memories.length>=50){toast('한 번의 산책에는 최대 50개의 소리를 담을 수 있어요');return;}
  const elapsed=Math.max(0,w.duration-lag);let index=-1;for(let i=0;i<w.track.length;i++){if(w.track[i].time<=Date.now()-lag*1000)index=i;}
- const m={name:'방금의 추억 '+(w.memories.length+1),position:w.progress,elapsed,duration,url:URL.createObjectURL(blob),blob,pendingUpload:!!w.paired,captureKind:kind};rememberGPS(m,w,index<0?Math.max(0,w.track.length-1):index);w.memories.push(m);render();
+ const m={name:'방금의 추억 '+(w.memories.length+1),position:w.progress,elapsed,duration,url:URL.createObjectURL(blob),blob,pendingUpload:!!w.paired,captureKind:kind};rememberGPS(m,w,index<0?Math.max(0,w.track.length-1):index);w.memories.push(m);Terrain.placements(m.birthGeometry||Terrain.outline(w.progress,w.seed,routeFor(w)||Terrain.route),w.seed,w.memories,routeFor(w)||Terrain.route);render();
  let feedback=document.getElementById('memory-pocket');if(!feedback){feedback=document.createElement('div');feedback.id='memory-pocket';feedback.setAttribute('role','status');document.querySelector('.phone').append(feedback);}feedback.innerHTML='<span class="pocket-spark">✦</span><span class="pocket-container">◡</span><strong>방금 추억, 접수 완료!</strong><small>현재 페이지에 담았어요</small>';feedback.classList.remove('collect');void feedback.offsetWidth;feedback.classList.add('collect');
  if(w.paired)uploadMemory(m);
 });
 setInterval(()=>{if(VoiceMemory.snapshot().enabled&&(state.page!=='walk'||state.paused))VoiceMemory.stop('산책이 멈춰 음성 기록도 멈췄어요');VoiceMemory.tick();},500);
 function confirmDeleteSound(index){const m=currentWalk()?.memories[index];if(!m)return;openSheet(`<h2>이 소리를 삭제할까요?</h2><p>${esc(m.name)} · 삭제하면 되돌릴 수 없어요. 함께 저장한 기록에서도 지워져요.</p><button class="primary" data-action="confirm-delete-sound" data-index="${index}">삭제</button><button class="secondary" data-action="sound-list">취소</button>`);}
 async function deleteSound(index,button){const w=currentWalk(),m=w?.memories[index];if(!m)return;button.disabled=true;try{if(w.archiveId)await ArchiveClient.remove(w.archiveId,m.id);else if(m.id&&w.roomCredentials){const c=w.roomCredentials;const r=await fetch(`/api/rooms/${c.code}/delete-memory`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.token},body:JSON.stringify({id:m.id})});if(!r.ok)throw new Error('서버에서 삭제하지 못했어요. 다시 시도해 주세요');}stopAudio();if(m.url)URL.revokeObjectURL(m.url);w.memories=w.memories.filter(x=>x!==m);state.selectedMemory=-1;closeSheet();render();showSounds();}catch(e){toast(e.message);button.disabled=false;}}
+
+// Per-walk viewport: zoom changes presentation only, never GPS or memory coordinates.
+
+function islandWorldMarkup(walking){return `<div class="world ${walking?'walk-world':''}"><canvas id="terrain" aria-label="섬 · 드래그 이동과 두 손가락 확대 축소"></canvas><div class="island-zoom" aria-label="섬 확대 축소"><button data-action="island-zoom-in" aria-label="섬 확대">＋</button><span id="island-zoom-scale">1×</span><button data-action="island-zoom-out" aria-label="섬 축소">−</button><button data-action="island-zoom-reset" aria-label="섬 보기 초기화">↺</button></div></div>`;}
+function changeIslandZoom(action){const canvas=$('terrain');if(!canvas?.islandView)return;const c=canvas.islandView;if(action==='island-zoom-reset')Object.assign(c,{scale:1,x:0,y:0});else IslandView.zoom(c,c.scale*(action==='island-zoom-in'?1.25:.8),{x:canvas.clientWidth/2,y:canvas.clientHeight/2},{x:canvas.clientWidth/2,y:canvas.clientHeight/2});lastTerrainTick=-1;updateIslandScale(canvas);}
+function updateIslandScale(canvas){if($('island-zoom-scale'))$('island-zoom-scale').textContent=Number(canvas.islandView.scale.toFixed(2))+'×';}
+function setupIslandView(canvas,walk){let camera=islandCameras.get(walk.id);if(!camera){camera={scale:1,x:0,y:0};islandCameras.set(walk.id,camera);}canvas.islandView=camera;updateIslandScale(canvas);const pointers=new Map();let moved=false,travel=0;const local=e=>{const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
+ canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;if(!pointers.size){moved=false;travel=0;canvas.suppressIslandClick=false;}pointers.set(e.pointerId,local(e));canvas.setPointerCapture(e.pointerId);});
+ canvas.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;const before=[...pointers.values()],old=pointers.get(e.pointerId),next=local(e);pointers.set(e.pointerId,next);const after=[...pointers.values()];travel+=Math.hypot(next.x-old.x,next.y-old.y);if(travel>6||after.length>1)moved=true;if(!moved)return;canvas.suppressIslandClick=true;e.preventDefault();if(after.length===2){const center=a=>({x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2}),distance=a=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),a=center(before),b=center(after);IslandView.zoom(camera,camera.scale*distance(after)/Math.max(1,distance(before)),a,{x:canvas.clientWidth/2,y:canvas.clientHeight/2});camera.x+=b.x-a.x;camera.y+=b.y-a.y;}else{camera.x+=next.x-old.x;camera.y+=next.y-old.y;}lastTerrainTick=-1;updateIslandScale(canvas);});
+ const release=e=>{pointers.delete(e.pointerId);if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);};canvas.addEventListener('pointerup',release);canvas.addEventListener('pointercancel',release);canvas.addEventListener('wheel',e=>{e.preventDefault();IslandView.zoom(camera,camera.scale*Math.exp(-e.deltaY*.002),local(e),{x:canvas.clientWidth/2,y:canvas.clientHeight/2});lastTerrainTick=-1;updateIslandScale(canvas);},{passive:false});
+}

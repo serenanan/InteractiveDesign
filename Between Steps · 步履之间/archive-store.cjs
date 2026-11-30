@@ -7,7 +7,7 @@ function createArchiveStore(directory){
  let queue=Promise.resolve();
  function serial(fn){const promise=queue.then(fn);queue=promise.catch(()=>{});return promise;}
  const folder=id=>{if(!validId(id))deny(404,'저장된 산책을 찾을 수 없어요');return path.join(directory,id);};
- function summary(record){const {track,stepFrames,...rest}=record;return {...rest,remote:true,remoteLoaded:false};}
+ function summary(record){const {track,stepFrames,...rest}=record;return {...rest,startLocation:track?.find(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon))||null,remote:true,remoteLoaded:false};}
  async function read(id,userId){let record;try{record=JSON.parse(await fs.readFile(path.join(folder(id),'walk.json'),'utf8'));}catch(e){if(e.code==='ENOENT')deny(404,'저장된 산책을 찾을 수 없어요');throw e;}if(!record.members.some(p=>p.id===userId))deny(403,'이 산책의 참여자만 볼 수 있어요');return record;}
  async function atomic(file,data){await fs.writeFile(file+'.tmp',JSON.stringify(data),{mode:0o600});await fs.rename(file+'.tmp',file);}
  return {
@@ -28,7 +28,7 @@ function createArchiveStore(directory){
   }),
   list:async userId=>{
     await queue;let entries;try{entries=await fs.readdir(directory,{withFileTypes:true});}catch(e){if(e.code==='ENOENT')return [];throw e;}
-    const result=[];for(const entry of entries){if(!entry.isDirectory()||!validId(entry.name))continue;const r=JSON.parse(await fs.readFile(path.join(directory,entry.name,'summary.json'),'utf8'));if(r.members.some(p=>p.id===userId))result.push(r);}
+    const result=[];for(const entry of entries){if(!entry.isDirectory()||!validId(entry.name))continue;const r=JSON.parse(await fs.readFile(path.join(directory,entry.name,'summary.json'),'utf8'));if(r.members.some(p=>p.id===userId)){if(!Object.hasOwn(r,'startLocation')){const full=await read(entry.name,userId);r.startLocation=full.track?.find(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon))||null;}result.push(r);}}
     return result.sort((a,b)=>b.savedAt-a.savedAt).slice(0,100);
   },
   get:async(id,userId)=>{await queue;return read(id,userId);},

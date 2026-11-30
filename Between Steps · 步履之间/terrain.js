@@ -72,6 +72,19 @@ const Terrain = (() => {
         accepted.push({...memory.decoration,memoryIndex});break;
       }
     });
+    // Tiny GPS islands need less margin and compact spacing; each memory still owns one sprite.
+    memories.forEach((memory,memoryIndex)=>{if(memory.decoration)return;const shape=memory.birthGeometry||poly,kind=[1,7,4,0,2,3,6,5][(memoryIndex+seed%8)%8],size=sizes[kind];
+      const xs=shape.map(p=>p.x),ys=shape.map(p=>p.y),cx=xs.reduce((a,b)=>a+b,0)/xs.length,cy=ys.reduce((a,b)=>a+b,0)/ys.length;
+      for(const scale of [.4,.25,.16,.1]){if(memory.decoration)break;const w=size[0]*scale,h=size[1]*scale;
+        for(let y=Math.min(...ys)+h;y<=Math.max(...ys);y+=2){if(memory.decoration)break;for(let x=Math.min(...xs)+w/2;x<=Math.max(...xs)-w/2;x+=2){
+          if(![{x:x-w/2,y:y-h},{x:x+w/2,y:y-h},{x:x-w/2,y},{x:x+w/2,y}].every(p=>inside(p,shape)&&edgeDistance(p,shape)>=1))continue;
+          if(accepted.some(p=>Math.abs(x-p.x)<(w+p.w)/2+1&&Math.abs(y-h/2-(p.y-p.h/2))<(h+p.h)/2+1))continue;
+          memory.decoration={kind,x,y,w,h};break;
+        }}
+      }
+      if(!memory.decoration)memory.decoration={kind,x:cx+Math.sin(memoryIndex*2.4)*5,y:cy+Math.cos(memoryIndex*2.4)*4,w:size[0]*.12,h:size[1]*.12};
+      accepted.push({...memory.decoration,memoryIndex});
+    });
     return accepted.sort((a,b)=>a.y-b.y);
   }
   function drawDecorations(c,points,seed,memories,progress,selectedMemory=-1,routeData=route){
@@ -137,7 +150,7 @@ const Terrain = (() => {
   }
 
   // 画布尺寸只改变留白，不把 x/y 分别拉伸。
-  function canvasView(canvas){const w=canvas.clientWidth||393,h=canvas.clientHeight||300,scale=Math.min(w/393,h/300);return {scale,x:(w-393*scale)/2,y:(h-300*scale)/2,w,h};}
+  function canvasView(canvas){const w=canvas.clientWidth||393,h=canvas.clientHeight||300,base=Math.min(w/393,h/300),camera=canvas.islandView||{scale:1,x:0,y:0},scale=base*camera.scale;return {scale,x:(w-393*base)/2+196.5*base*(1-camera.scale)+camera.x,y:(h-300*base)/2+150*base*(1-camera.scale)+camera.y,w,h};}
   function pixelPoint(canvas,p){const v=canvasView(canvas);return {x:v.x+p.x*v.scale,y:v.y+p.y*v.scale};}
   function canvasPoint(canvas,x,y){const v=canvasView(canvas);return {x:(x-v.x)/v.scale,y:(y-v.y)/v.scale};}
   function prepare(canvas){const dpr=Math.min(window.devicePixelRatio||1,2),v=canvasView(canvas);if(canvas.width!==Math.round(v.w*dpr)||canvas.height!==Math.round(v.h*dpr)){canvas.width=Math.round(v.w*dpr);canvas.height=Math.round(v.h*dpr);}const c=canvas.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,canvas.width,canvas.height);c.setTransform(dpr*v.scale,0,0,dpr*v.scale,dpr*v.x,dpr*v.y);return c;}
