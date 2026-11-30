@@ -5,6 +5,7 @@ after(async()=>{await new Promise(resolve=>server.close(resolve));await fs.rm(di
 async function api(p,b,token,profileToken){await started;const res=await fetch(`http://127.0.0.1:${server.address().port}/api/${p}`,{method:b===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(profileToken?{'X-Profile-Token':profileToken}:{})},body:b===undefined?undefined:JSON.stringify(b)});return {status:res.status,body:await res.json()};}
 test('산책 저장 후 방이 지워져도 두 참여자만 경로와 녹음을 복원한다',async()=>{
  const a=(await api('social/register',{name:'하나',avatar:'🌙'})).body,b=(await api('social/register',{name:'둘',avatar:'🌿'})).body,c=(await api('social/register',{name:'다른 사람',avatar:'🐳'})).body;
+ assert.equal((await api('place',{lat:37.544,lon:127.04,consent:true})).status,401);assert.equal((await api('place',{lat:37.544,lon:127.04,consent:false},a.token)).status,400);
  const host=(await api('rooms',{},null,a.token)).body,root='rooms/'+host.room.code;const guest=(await api(root+'/join',{},null,b.token)).body;
  for(const p of [host,guest])await api(root+'/ready',{ready:true,gpsReady:true,motionReady:true},p.token);
  await api(root+'/start',{},host.token);const now=Date.now();

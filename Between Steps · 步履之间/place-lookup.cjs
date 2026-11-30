@@ -1,0 +1,11 @@
+/* User-approved Photon reverse lookup: cached and globally serialized. */
+const fs=require('node:fs/promises'),path=require('node:path');
+function createPlaceLookup(file,{fetcher=fetch,endpoint=process.env.BETWEEN_STEPS_GEOCODER_URL||'https://photon.komoot.io/reverse',delay=1100}={}){
+ let loading,cache=null,queue=Promise.resolve(),pending=0,last=0;const running=new Map();
+ async function load(){if(cache)return;if(!loading)loading=(async()=>{try{cache=JSON.parse(await fs.readFile(file,'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;cache={};}})();return loading;}
+ return async function lookup(lat,lon){if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)throw Object.assign(new Error('위치가 올바르지 않아요'),{status:400});await load();lat=Number(lat.toFixed(4));lon=Number(lon.toFixed(4));const key=lat+','+lon;if(cache[key])return cache[key];if(running.has(key))return running.get(key);if(pending>=12)throw Object.assign(new Error('도로명 확인이 밀려 있어요. 잠시 후 다시 시도해 주세요'),{status:429});pending++;
+ const task=queue.then(async()=>{const wait=delay-(Date.now()-last);if(wait>0)await new Promise(r=>setTimeout(r,wait));last=Date.now();const url=new URL(endpoint);url.searchParams.set('lat',lat);url.searchParams.set('lon',lon);url.searchParams.set('limit','1');const response=await fetcher(url,{headers:{'User-Agent':'BetweenSteps/0.4 (+https://between-steps.onrender.com)','Accept-Language':'ko,en'},signal:AbortSignal.timeout(9000)});if(!response.ok)throw new Error('도로명을 불러오지 못했어요');const data=await response.json(),p=data.features?.[0]?.properties||{},street=p.street||(p.osm_key==='highway'?p.name:'');const label=[p.city||p.district||p.county,street||p.name||p.locality].filter((s,i,a)=>typeof s==='string'&&s.trim()&&a.indexOf(s)===i).join(' · ').slice(0,100);if(!label)throw new Error('이곳의 도로명 정보가 없어요');const result={label,attribution:'© OpenStreetMap contributors · Photon'};cache[key]=result;if(Object.keys(cache).length>2000)delete cache[Object.keys(cache)[0]];await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file+'.tmp',JSON.stringify(cache),{mode:0o600});await fs.rename(file+'.tmp',file);return result;});
+ queue=task.catch(()=>{});running.set(key,task);try{return await task;}finally{pending--;running.delete(key);}
+ };
+}
+module.exports={createPlaceLookup};
