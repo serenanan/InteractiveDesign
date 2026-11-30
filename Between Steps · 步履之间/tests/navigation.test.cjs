@@ -23,7 +23,7 @@ test('홈을 떠난 뒤 오래된 스크롤 이벤트 무시',()=>{
 test('산책 소유 친구에게 섬 저장',()=>{
  const c=fixture();c.state.friend=1;c.state.walk={friendId:'a',id:'new-island',progress:1,seed:1,paired:false};
  Object.assign(c,{MotionSensor:{stop:()=>{}},GPS:{stop:()=>{}},$:()=>({value:'测试岛'}),Terrain:{outline:()=>[],route:[]},routeFor:()=>null,closeSheet:()=>{},go:page=>c.state.page=page});
- vm.runInContext(block('function saveWalk(){','function fireworksLayout('),c);c.saveWalk();assert.equal(c.journals.a.at(-1).id,'new-island');assert.equal(c.journals.b.length,1);assert.equal(c.state.friend,0);assert.equal(c.state.page,'detail');
+ vm.runInContext(block('function saveWalk(){','function fireworksLayout('),c);c.saveWalk();assert.equal(c.journals.a.at(-1).id,'new-island');assert.equal(c.journals.b.length,1);assert.equal(c.state.friend,0);assert.equal(c.state.page,'overview');
 });
 test('방 상태가 바뀔 때만 화면 갱신',()=>{
  let renders=0;const content={dataset:{}};const ctx={document:{querySelector:()=>content},render:()=>renders++};vm.createContext(ctx);vm.runInContext(block('function refreshLobby(room){','function mapOptions('),ctx);
