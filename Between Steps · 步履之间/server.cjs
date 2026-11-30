@@ -27,7 +27,7 @@ async function participant(req,b){
   return person(b.profile?.name||b.name,b.profile);
 }
 async function api(req,res,url){
-  if(url.pathname==='/api/place'&&req.method==='POST'){const user=await social.identify((req.headers.authorization||'').replace(/^Bearer /,'')),b=await body(req);if(b.consent!==true)fail(400,'도로명 조회에 동의해 주세요');const last=placeLimits.get(user.id)||0;if(Date.now()-last<5000)fail(429,'잠시 후 다시 확인해 주세요');placeLimits.set(user.id,Date.now());send(res,200,await placeLookup(b.lat,b.lon));return;}
+  if(url.pathname==='/api/place'&&req.method==='POST'){const user=await social.identify((req.headers.authorization||'').replace(/^Bearer /,'')),b=await body(req);if(b.consent!==true)fail(400,'도로명 조회에 동의해 주세요');const last=placeLimits.get(user.id)||0;if(Date.now()-last<5000)fail(429,'잠시 후 다시 확인해 주세요');placeLimits.set(user.id,Date.now());try{send(res,200,await placeLookup(b.lat,b.lon));}catch(e){send(res,e.status||502,{error:e.status?e.message:'지역 조회 처리 중 오류가 발생했어요',code:e.publicCode||'GEO_INTERNAL'});}return;}
   if(url.pathname.startsWith('/api/archives')){
     const user=await social.identify((req.headers.authorization||'').replace(/^Bearer /,''));
     if(url.pathname==='/api/archives'&&req.method==='GET'){send(res,200,{walks:await archives.list(user.id)});return;}
@@ -136,7 +136,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(!['GET','HEAD'].includes(req.method))fail(405,'지원하지 않는 요청이에요');
     const pathname=decodeURIComponent(url.pathname),relative=pathname==='/'?'index.html':pathname.replace(/^\//,'');
-    if(relative.split('/').some(x=>x.startsWith('.'))||!['index.html','app.js','terrain.js','fireworks.js','motion.js','geo.js','gps.js','profile.js','social.js','street-map.js','archive-client.js','island-identity.js','island-view.js','voice-buffer.js','voice-memory.js','voice-worklet.js','room.js','style.css','assets.js'].includes(relative)&&!relative.startsWith('assets/'))fail(404,'파일을 찾을 수 없어요');
+    if(relative.split('/').some(x=>x.startsWith('.'))||!['index.html','app.js','terrain.js','fireworks.js','motion.js','geo.js','gps.js','profile.js','social.js','street-map.js','archive-client.js','island-identity.js','island-view.js','place-label.js','voice-buffer.js','voice-memory.js','voice-worklet.js','room.js','style.css','assets.js'].includes(relative)&&!relative.startsWith('assets/'))fail(404,'파일을 찾을 수 없어요');
     const file=path.resolve(ROOT,relative);if(!file.startsWith(ROOT+path.sep))fail(404,'파일을 찾을 수 없어요');
     const data=await fs.readFile(file);res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'});res.end(req.method==='HEAD'?undefined:data);
   }catch(error){send(res,error.status||(error.code==='ENOENT'?404:500),{error:error.status?error.message:error.code==='ENOENT'?'파일을 찾을 수 없어요':'지금은 서비스를 이용할 수 없어요'});}

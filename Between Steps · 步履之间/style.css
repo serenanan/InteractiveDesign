@@ -163,3 +163,5 @@
 .layout-reset{position:absolute;top:94px;left:185px;z-index:8;background:#ffffffe0;border-radius:24px;padding:10px 12px;font-size:12px;translate:none!important}
 
 .island-choice .stack-ghost{position:absolute;inset:0;opacity:.8;pointer-events:none}.island-choice .stack-front{position:relative;z-index:4}.island-choice small{z-index:5}.permissions-all{width:100%;min-height:46px;padding:10px 12px;border-radius:24px;background:#203c32;color:white;font-size:13px;margin-bottom:8px}
+
+.island-layers{max-height:88px}.island-layers button{flex:0 0 auto;max-width:220px;white-space:normal;text-align:left;line-height:1.4}.island-layers button strong{display:block;font-size:12px;overflow-wrap:anywhere}.island-layers button span{display:block;font-size:10px;opacity:.75;margin-top:2px}
